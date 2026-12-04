@@ -117,6 +117,14 @@ copy .env.example .env     # macOS / Linux 用 cp
 - [x] 模块 5：TTS 播放 + 字幕逐句高亮（`services/tts.service.ts`）
 - [x] 模块 6：文件上传 + 后端解析（txt / pdf / docx）
 
+## 主题
+
+浅色 / 深色两套，页头最右侧的月亮 / 太阳按钮切换，不写文字，靠 `title` 与 `aria-label` 说明。
+
+- 首次进入跟随系统 `prefers-color-scheme`；手动切过之后记住选择（`localStorage` 的 `speakbuddy.theme`），不再跟系统变
+- `index.html` 里有一小段内联脚本，在样式生效前就把 `data-theme` 定好，深色下不会先闪一屏白
+- 颜色只在 `src/style.css` 的 `:root` 与 `[data-theme='dark']` 里定义，组件一律用变量；`--color-primary` 用于文字 / 图标，铺底用 `--color-primary-fill`，这样深色下白字仍然压得住
+
 ## 浏览器要求
 
 语音识别用浏览器原生 Web Speech API，**推荐 Edge**（走微软语音服务，国内可用）。
