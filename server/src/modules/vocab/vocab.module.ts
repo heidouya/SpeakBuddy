@@ -1,9 +1,10 @@
 import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { DatabaseModule } from '../database/database.module.js';
+import { PrismaService } from '../database/prisma.service.js';
 import { EmbeddingService } from './embedding.service.js';
 import { MemoryVocabStore } from './memory-vocab.store.js';
 import { PrismaVocabStore } from './prisma-vocab.store.js';
-import { PrismaService } from './prisma.service.js';
 import { VocabController } from './vocab.controller.js';
 import { VOCAB_STORE } from './vocab.tokens.js';
 import type { VocabStore } from './vocab.types.js';
@@ -15,9 +16,9 @@ import type { VocabStore } from './vocab.types.js';
  * 它只调用 save / list；换存储、加缓存都在这一层解决。
  */
 @Module({
+  imports: [DatabaseModule],
   controllers: [VocabController],
   providers: [
-    PrismaService,
     EmbeddingService,
     {
       provide: VOCAB_STORE,

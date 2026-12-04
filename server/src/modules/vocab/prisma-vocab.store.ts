@@ -1,4 +1,4 @@
-import type { PrismaService } from './prisma.service.js';
+import type { PrismaService } from '../database/prisma.service.js';
 import type { SaveVocabInput, VocabRecord, VocabStore } from './vocab.types.js';
 
 /** 数据库里的一行，字段名与 schema.prisma 对齐 */

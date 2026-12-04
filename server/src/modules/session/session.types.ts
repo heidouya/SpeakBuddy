@@ -7,13 +7,32 @@ export interface ChatTurn {
   createdAt: number
 }
 
-/** 一次练习会话。最小版只放内存，重启即失效，后续换 Redis / 数据库时接口不变 */
+/** 挂在会话上的材料：只存解析后的正文与元信息，原始二进制不落库 */
+export interface SessionMaterial {
+  /** 原始文件名；未上传或已清空时为 null */
+  name: string | null
+  /** 文件扩展名（含点），如 `.txt`；未上传时为 null */
+  kind: string | null
+  /** 解析后的纯文本（已截断到上限）；未上传或已清空时为 null */
+  text: string | null
+  /** 上传时间戳（ms）；未上传或已清空时为 null */
+  uploadedAt: number | null
+}
+
+/** 空材料的统一形状，避免各处自己造四个 null */
+export const EMPTY_MATERIAL: SessionMaterial = {
+  name: null,
+  kind: null,
+  text: null,
+  uploadedAt: null,
+}
+
+/** 一次练习会话。配了 DATABASE_URL 落 Postgres，没配走进程内存，两个实现对外行为一致 */
 export interface ChatSession {
   id: string
   createdAt: number
   updatedAt: number
-  /** 用户上传材料的纯文本；未上传或已清空时为 null */
-  material: string | null
+  material: SessionMaterial
   /** 对话历史，按时间先后排列 */
   turns: ChatTurn[]
 }
