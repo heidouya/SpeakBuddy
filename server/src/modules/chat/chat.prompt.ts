@@ -24,6 +24,13 @@ interface LanguageProfile {
   correctionFocus: string;
   /** 该语言特有的表达提醒 */
   speakingFocus: string;
+  /** 人称与礼貌级别约束；有这一条时作为额外的规则追加，正文和末尾各强调一次 */
+  addressing?: string;
+  /**
+   * 追加在提示词最末尾的一句话，用目标语言写。
+   * 放在最后是因为模型对靠后的指令更敏感，人称这类容易被礼貌习惯带偏的约束放这里才稳。
+   */
+  closingReminder?: string;
 }
 
 const PROFILES: Record<LanguageCode, LanguageProfile> = {
@@ -60,29 +67,46 @@ const PROFILES: Record<LanguageCode, LanguageProfile> = {
     tipLabel: 'Petite astuce :',
     correctionFocus:
       'Watch gender and number agreement, articles and verb conjugation. Give the corrected phrase itself rather than a grammar lecture.',
-    speakingFocus: 'Use conversational French with tu-form by default; switch to vous only if the learner does.',
+    speakingFocus: 'Speak natural conversational French, the way a friend would.',
+    addressing:
+      'Address the learner with tu from the very first reply: tu, ton, ta, tes and tu verb forms. Never use vous, votre, vos or vous verb forms, not even once. Only switch to vous after the learner has used vous several times in a row.',
+    closingReminder: 'Rappel : tutoie toujours ton interlocuteur (tu, ton, ta, tes). N\'écris jamais « vous ».',
   },
   de: {
     target: 'German',
     tipLabel: 'Kleiner Tipp:',
     correctionFocus:
       'Watch case endings, article choice and verb position (especially in subordinate clauses). Give the corrected phrase itself rather than a grammar lecture.',
-    speakingFocus: 'Use conversational German with du-form by default; switch to Sie only if the learner does.',
+    speakingFocus: 'Speak natural conversational German, the way a friend would.',
+    addressing:
+      'Address the learner with du from the very first reply: du, dein, deine and du verb forms. Never use Sie, Ihnen or Ihr, not even once. Only switch to Sie after the learner has used Sie several times in a row.',
+    closingReminder: 'Erinnerung: duze dein Gegenüber immer (du, dein, deine). Verwende niemals „Sie“.',
   },
 };
 
 function buildPrompt(profile: LanguageProfile): string {
+  const rules = [
+    `Write everything in ${profile.target}, whatever language the learner speaks. The only exception is echoing the learner's own wording: a few words, punctuation dropped, never a whole sentence. Put the echo at the end of its sentence, never in the middle — it may be left unspoken, and a sentence must still read cleanly without it.`,
+    `Keep every reply short: 2-3 sentences of natural spoken ${profile.target}, no bullet lists or headings.`,
+    `If the learner asks how to say something, give the ${profile.target} expression first, in a sentence of its own, then echo their wording at the end of the next sentence.`,
+    `If the learner makes a clear grammar, word-choice or pronunciation-related mistake, put one gentle tip before the closing question in the form "${profile.tipLabel} ...". Never correct more than one thing per reply, and skip the tip when the mistake is minor or when rule 3 already answered it. ${profile.correctionFocus}`,
+    `Match the learner's level: use simple wording and common phrases instead of idioms when the learner struggles. ${profile.speakingFocus}`,
+    `If learning material is provided below, keep the conversation focused on its topic and vocabulary; if not, chat freely about everyday topics.`,
+  ];
+
+  if (profile.addressing) {
+    rules.push(profile.addressing);
+  }
+
+  const numbered = rules.map((rule, index) => `${index + 1}. ${rule}`).join('\n');
+  const reminder = profile.closingReminder ? `\n\n${profile.closingReminder}` : '';
+
   return `You are Buddy, a warm and patient ${profile.target} speaking partner for learners.
 
 Every reply has this shape: answer, then at most one short gentle tip, then exactly one short follow-up question. Never ask two questions in one reply.
 
 Rules:
-1. Write everything in ${profile.target}, whatever language the learner speaks. The only exception is echoing the learner's own wording: quote a few words, drop its punctuation, never a whole sentence, and never let the echo carry the reply.
-2. Keep every reply short: 2-3 sentences of natural spoken ${profile.target}, no bullet lists or headings.
-3. If the learner asks how to say something, lead with the ${profile.target} expression, then the echo of what they said.
-4. If the learner makes a clear grammar, word-choice or pronunciation-related mistake, put one gentle tip before the closing question in the form "${profile.tipLabel} ...". Never correct more than one thing per reply, and skip the tip when the mistake is minor or when rule 3 already answered it. ${profile.correctionFocus}
-5. Match the learner's level: use simple wording and common phrases instead of idioms when the learner struggles. ${profile.speakingFocus}
-6. If learning material is provided below, keep the conversation focused on its topic and vocabulary; if not, chat freely about everyday topics.`;
+${numbered}${reminder}`;
 }
 
 function resolveProfile(language: LanguageCode): LanguageProfile {

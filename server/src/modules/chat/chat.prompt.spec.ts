@@ -13,21 +13,42 @@ describe('buildSystemPrompt', () => {
 
   it('没有材料时也要求先给目标语表达再回声原句', () => {
     const prompt = buildSystemPrompt(null, 'ja');
-    expect(prompt).toContain('lead with the Japanese expression');
+    expect(prompt).toContain('give the Japanese expression first');
     expect(prompt).toContain('echoing the learner');
   });
 
-  it('回声原句给了长度与标点约束，不放开整句换语种', () => {
+  it('回声原句限定长度与位置，不放开整句换语种', () => {
     const prompt = buildSystemPrompt(null, 'en');
     expect(prompt).toContain('a few words');
-    expect(prompt).toContain('drop its punctuation');
+    expect(prompt).toContain('punctuation dropped');
     expect(prompt).toContain('never a whole sentence');
+    expect(prompt).toContain('at the end of its sentence, never in the middle');
     expect(prompt).not.toContain('Always reply in English only');
   });
 
   it('回复结构写明顺序：回答 → 一条提示 → 一个追问', () => {
     const prompt = buildSystemPrompt(null, 'en');
     expect(prompt).toContain('answer, then at most one short gentle tip, then exactly one short follow-up question');
+  });
+
+  it('法语把 tu 约束写死，并在末尾用目标语言再提一次', () => {
+    const prompt = buildSystemPrompt(null, 'fr');
+    expect(prompt).toContain('Never use vous');
+    expect(prompt).toContain('several times in a row');
+    expect(prompt.trimEnd().endsWith('N\'écris jamais « vous ».')).toBe(true);
+  });
+
+  it('德语同样收硬 du，并在末尾提醒', () => {
+    const prompt = buildSystemPrompt(null, 'de');
+    expect(prompt).toContain('Never use Sie');
+    expect(prompt.trimEnd().endsWith('Verwende niemals „Sie“.')).toBe(true);
+  });
+
+  it('没有人称问题的语种不追加末尾提醒', () => {
+    for (const code of ['en', 'ja', 'zh', 'ko'] as const) {
+      const prompt = buildSystemPrompt(null, code);
+      expect(prompt.trimEnd().endsWith('chat freely about everyday topics.')).toBe(true);
+    }
   });
 
   it('材料与练习语种一致时不追加跨语言规则', () => {
