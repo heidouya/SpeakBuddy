@@ -5,12 +5,14 @@ import ChatHistory from '@/components/ChatHistory.vue'
 import MaterialPanel from '@/components/MaterialPanel.vue'
 import Recorder from '@/components/Recorder.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
+import LanguageSelect from '@/components/layout/LanguageSelect.vue'
 import type { AsrResult } from '@/services/asr.service'
 import { sendMessage } from '@/services/chat.service'
 import { clearMaterial, uploadMaterial } from '@/services/file.service'
 import { ttsProvider } from '@/services/tts.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
 import { createMessage, type ChatMessage } from '@/types/chat'
+import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
 import type { MaterialState } from '@/types/material'
 
 const messages = ref<ChatMessage[]>([])
@@ -28,6 +30,20 @@ const chatError = ref('')
 const material = ref<MaterialState | null>(null)
 const materialLoading = ref(false)
 const materialError = ref('')
+
+const LANGUAGE_STORAGE_KEY = 'speakbuddy:language'
+
+/** 语种来源优先级：URL 参数（内部验证用） > 上次选择 > 默认英语 */
+function resolveInitialLanguage(): LanguageCode {
+  const fromQuery = new URLSearchParams(window.location.search).get('lang') ?? undefined
+  const fromStorage = window.localStorage.getItem(LANGUAGE_STORAGE_KEY) ?? undefined
+  return findLanguage(fromQuery ?? fromStorage ?? DEFAULT_LANGUAGE).code
+}
+
+const language = ref<LanguageCode>(resolveInitialLanguage())
+const currentLanguage = computed(() => findLanguage(language.value))
+/** 切换语种后的一次性提示，比如缺语音包 */
+const languageNotice = ref('')
 
 /** 是否自动朗读回复，用户可随时关掉 */
 const autoSpeak = ref(true)
@@ -50,6 +66,7 @@ function handleStart(): void {
   recording.value = true
   interimText.value = ''
   chatError.value = ''
+  languageNotice.value = ''
 }
 
 function handleResult(result: AsrResult): void {
@@ -78,7 +95,11 @@ async function requestReply(text: string): Promise<void> {
   chatError.value = ''
 
   try {
-    const response = await sendMessage({ sessionId: sessionId.value, text })
+    const response = await sendMessage({
+      sessionId: sessionId.value,
+      text,
+      language: language.value,
+    })
     sessionId.value = response.sessionId
 
     const reply = createMessage('assistant', response.reply)
@@ -99,23 +120,27 @@ function speak(message: ChatMessage): void {
   speakingMessageId.value = message.id
   speakingSentence.value = 0
 
-  ttsProvider.speak(message.text, {
-    onStart: () => {
-      speaking.value = true
+  ttsProvider.speak(
+    message.text,
+    {
+      onStart: () => {
+        speaking.value = true
+      },
+      onSentence: (index) => {
+        speakingSentence.value = index
+      },
+      onEnd: () => {
+        speaking.value = false
+        speakingMessageId.value = undefined
+      },
+      onError: (message) => {
+        speaking.value = false
+        speakingMessageId.value = undefined
+        chatError.value = message
+      },
     },
-    onSentence: (index) => {
-      speakingSentence.value = index
-    },
-    onEnd: () => {
-      speaking.value = false
-      speakingMessageId.value = undefined
-    },
-    onError: (message) => {
-      speaking.value = false
-      speakingMessageId.value = undefined
-      chatError.value = message
-    },
-  })
+    { language: language.value },
+  )
 }
 
 function stopSpeaking(): void {
@@ -129,6 +154,28 @@ function toggleAutoSpeak(): void {
   if (!autoSpeak.value) {
     stopSpeaking()
   }
+}
+
+/** 切换语种：不打断已有对话，只是接下来换语言练；先确认设备有没有对应语音包 */
+async function changeLanguage(value: LanguageCode): Promise<void> {
+  if (value === language.value) {
+    return
+  }
+
+  stopSpeaking()
+  language.value = value
+  window.localStorage.setItem(LANGUAGE_STORAGE_KEY, value)
+
+  const option = findLanguage(value)
+  const available = await ttsProvider.hasVoice(value)
+  if (!available) {
+    languageNotice.value = autoSpeak.value
+      ? `当前设备没有安装${option.label}语音包，回复只会显示文字`
+      : ''
+    return
+  }
+
+  languageNotice.value = `已切换到${option.label}，接下来用${option.label}练习`
 }
 
 // 离开页面时一定要停掉，否则语音会继续念
@@ -175,6 +222,10 @@ async function handleClearMaterial(): Promise<void> {
 <template>
   <div class="app">
     <AppHeader>
+      <template #language>
+        <LanguageSelect :model-value="language" @update:model-value="changeLanguage" />
+      </template>
+
       <template #actions>
         <button
           class="sound-toggle"
@@ -227,6 +278,7 @@ async function handleClearMaterial(): Promise<void> {
         <div class="chat-area">
           <ChatHistory
             :messages="messages"
+            :language="language"
             :interim="interimText"
             :pending="pending"
             :speaking-id="speakingMessageId"
@@ -237,6 +289,7 @@ async function handleClearMaterial(): Promise<void> {
         <div class="control-bar">
           <Recorder
             :disabled="pending || speaking"
+            :language="language"
             @start="handleStart"
             @result="handleResult"
             @end="handleEnd"
@@ -244,6 +297,7 @@ async function handleClearMaterial(): Promise<void> {
           />
           <p v-if="chatError" class="control-hint control-hint--error">{{ chatError }}</p>
           <p v-else-if="speaking" class="control-hint">正在朗读，读完就能继续说话</p>
+          <p v-else-if="languageNotice" class="control-hint">{{ languageNotice }}</p>
         </div>
       </section>
 
@@ -252,6 +306,7 @@ async function handleClearMaterial(): Promise<void> {
         :material="material"
         :loading="materialLoading"
         :error="materialError"
+        :language-label="currentLanguage.label"
         class="material-column"
         @upload="handleUpload"
         @clear="handleClearMaterial"

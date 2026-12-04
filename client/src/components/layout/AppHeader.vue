@@ -10,11 +10,14 @@ const { state, version, check } = useBackendHealth()
       <span class="logo">SB</span>
       <div class="brand-text">
         <strong>SpeakBuddy</strong>
-        <span>英语口语陪练</span>
+        <span>口语陪练</span>
       </div>
     </div>
 
     <div class="header-right">
+      <!-- 语种选择由使用方填充，放在操作按钮之前 -->
+      <slot name="language" />
+
       <!-- 页面级操作入口（如自动朗读开关）由使用方填充 -->
       <slot name="actions" />
 
