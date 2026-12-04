@@ -6,6 +6,8 @@
  * 录音组件和对话逻辑都不用改。
  */
 
+import { findLanguage, type LanguageCode } from '@/types/language'
+
 export interface AsrResult {
   /** 识别出的文本片段 */
   transcript: string
@@ -23,11 +25,16 @@ export interface AsrHandlers {
   onEnd?: () => void
 }
 
+export interface StartAsrOptions {
+  /** 要识别的语种，不传按英语 */
+  language?: LanguageCode
+}
+
 export interface AsrProvider {
   /** 当前环境是否支持语音识别 */
   readonly supported: boolean
   /** 开始识别，返回是否成功启动 */
-  start(handlers: AsrHandlers): boolean
+  start(handlers: AsrHandlers, options?: StartAsrOptions): boolean
   /** 停止识别，会把已听到的内容定稿后触发 onEnd */
   stop(): void
   /** 直接放弃本次识别，不保留未定稿内容 */
@@ -60,7 +67,7 @@ class WebSpeechAsr implements AsrProvider {
     return Boolean(getRecognitionConstructor())
   }
 
-  start(handlers: AsrHandlers): boolean {
+  start(handlers: AsrHandlers, options: StartAsrOptions = {}): boolean {
     if (this.running) {
       return true
     }
@@ -72,7 +79,7 @@ class WebSpeechAsr implements AsrProvider {
     }
 
     const recognition = new Recognition()
-    recognition.lang = 'en-US'
+    recognition.lang = findLanguage(options.language).asrLang
     recognition.continuous = true
     recognition.interimResults = true
     recognition.maxAlternatives = 1

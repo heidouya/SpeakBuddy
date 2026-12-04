@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import { asrProvider, type AsrResult } from '@/services/asr.service'
+import { DEFAULT_LANGUAGE, type LanguageCode } from '@/types/language'
 
 /**
  * 录音按钮组件。
@@ -12,8 +13,10 @@ const props = withDefaults(
   defineProps<{
     /** 外部原因（比如正在播放语音）需要禁用按钮时传 true */
     disabled?: boolean
+    /** 当前要识别的语种，由上层语言选择决定 */
+    language?: LanguageCode
   }>(),
-  { disabled: false },
+  { disabled: false, language: DEFAULT_LANGUAGE },
 )
 
 const emit = defineEmits<{
@@ -33,18 +36,21 @@ const supported = asrProvider.supported
 
 function handleStart(): void {
   errorHint.value = ''
-  const started = asrProvider.start({
-    onStart: () => {
-      recording.value = true
-      emit('start')
+  const started = asrProvider.start(
+    {
+      onStart: () => {
+        recording.value = true
+        emit('start')
+      },
+      onResult: (result) => emit('result', result),
+      onError: (message) => emit('error', message),
+      onEnd: () => {
+        recording.value = false
+        emit('end')
+      },
     },
-    onResult: (result) => emit('result', result),
-    onError: (message) => emit('error', message),
-    onEnd: () => {
-      recording.value = false
-      emit('end')
-    },
-  })
+    { language: props.language },
+  )
 
   if (!started) {
     recording.value = false
