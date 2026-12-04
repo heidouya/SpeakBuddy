@@ -148,6 +148,17 @@ const avatarCaption = computed(() => {
   return AVATAR_STATUS_TEXT[avatarStatus.value]
 })
 
+/** 文案前面的小圆点：能开工亮绿点，连不上亮红点；正在听 / 想 / 说时靠动效表达，不加点 */
+const captionDot = computed<'ready' | 'offline' | null>(() => {
+  if (backendState.value === 'offline') {
+    return 'offline'
+  }
+  if (llmBlocked.value) {
+    return null
+  }
+  return avatarStatus.value === 'idle' ? 'ready' : null
+})
+
 /** 版本号这类给维护者看的信息藏进 title，正脸只留一句人话 */
 const avatarCaptionTitle = computed(() =>
   backendState.value === 'online' ? `后端已连接 v${backendVersion.value}` : '',
@@ -490,7 +501,13 @@ async function handleClearMaterial(): Promise<void> {
         <div class="avatar-area">
           <Avatar :status="avatarStatus" />
           <p class="avatar-caption" :title="avatarCaptionTitle">
-            {{ avatarCaption }}
+            <span
+              v-if="captionDot"
+              class="caption-dot"
+              :class="`caption-dot--${captionDot}`"
+              aria-hidden="true"
+            />
+            <span>{{ avatarCaption }}</span>
           </p>
           <!-- 掉线时按钮就在哭脸底下，不用让人去右上角找 -->
           <button
@@ -636,8 +653,30 @@ async function handleClearMaterial(): Promise<void> {
 }
 
 .avatar-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
   color: var(--color-text-muted);
+  text-align: center;
+}
+
+/* 状态点：绿=可以开口，红=后端没响应；两侧留一点光晕，小尺寸下也能一眼分出颜色 */
+.caption-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.caption-dot--ready {
+  background: var(--color-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 16%, transparent);
+}
+
+.caption-dot--offline {
+  background: var(--color-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 16%, transparent);
 }
 
 /* 掉线时的重试：紧挨着哭脸，描边按钮比链接显眼，又不抢主按钮的注意力 */
