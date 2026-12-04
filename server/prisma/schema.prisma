@@ -34,3 +34,35 @@ model VocabEntry {
   @@index([sessionId, createdAt], map: "vocab_entry_session_created_idx")
   @@map("vocab_entries")
 }
+
+/// 一次练习会话：对话历史与挂着的材料都归到这里。
+/// 材料只存解析后的正文（上限 2 万字符），原始 PDF/docx 二进制不落库。
+model Session {
+  id                 String    @id @map("id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  lastActiveAt       DateTime  @default(now()) @map("last_active_at")
+  materialName       String?   @map("material_name")
+  materialKind       String?   @map("material_kind")
+  materialText       String?   @map("material_text")
+  materialUploadedAt DateTime? @map("material_uploaded_at")
+
+  messages Message[]
+
+  @@map("sessions")
+}
+
+/// 会话里的一条消息（用户一句 / 助手一句）。`toolCalls` 预留：
+/// 以后要把这一轮调过哪些工具也落库，现在先留空列。
+model Message {
+  id        String   @id @default(uuid())
+  sessionId String   @map("session_id")
+  role      String
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+  toolCalls Json?    @map("tool_calls")
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt], map: "messages_session_created_idx")
+  @@map("messages")
+}
