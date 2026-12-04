@@ -129,7 +129,47 @@ onBeforeUnmount(stopSpeaking)
 
 <template>
   <div class="app">
-    <AppHeader />
+    <AppHeader>
+      <template #actions>
+        <button
+          class="sound-toggle"
+          :class="{ 'is-off': !autoSpeak }"
+          type="button"
+          :aria-pressed="autoSpeak"
+          :title="autoSpeak ? '自动朗读已开启，点击关闭' : '自动朗读已关闭，点击开启'"
+          :aria-label="autoSpeak ? '关闭自动朗读' : '开启自动朗读'"
+          @click="toggleAutoSpeak"
+        >
+          <svg
+            v-if="autoSpeak"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M11 5 6.5 9H3v6h3.5L11 19V5z" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            <path d="M18.5 6a8.5 8.5 0 0 1 0 12" />
+          </svg>
+          <svg
+            v-else
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M11 5 6.5 9H3v6h3.5L11 19V5z" />
+            <path d="M16 9.5l5 5M21 9.5l-5 5" />
+          </svg>
+        </button>
+      </template>
+    </AppHeader>
 
     <main class="workspace">
       <!-- 主舞台：形象 + 字幕 + 录音 -->
@@ -150,23 +190,13 @@ onBeforeUnmount(stopSpeaking)
         </div>
 
         <div class="control-bar">
-          <div class="control-actions">
-            <Recorder
-              :disabled="pending || speaking"
-              @start="handleStart"
-              @result="handleResult"
-              @end="handleEnd"
-              @error="handleEnd"
-            />
-            <button
-              class="speak-toggle"
-              type="button"
-              :class="{ 'is-off': !autoSpeak }"
-              @click="toggleAutoSpeak"
-            >
-              {{ autoSpeak ? '自动朗读：开' : '自动朗读：关' }}
-            </button>
-          </div>
+          <Recorder
+            :disabled="pending || speaking"
+            @start="handleStart"
+            @result="handleResult"
+            @end="handleEnd"
+            @error="handleEnd"
+          />
           <p v-if="chatError" class="control-hint control-hint--error">{{ chatError }}</p>
           <p v-else-if="speaking" class="control-hint">正在朗读，读完就能继续说话</p>
         </div>
@@ -260,33 +290,31 @@ onBeforeUnmount(stopSpeaking)
   gap: 6px;
 }
 
-.control-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-.speak-toggle {
-  border: 1px solid var(--color-border);
+.sound-toggle {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
   background: transparent;
-  border-radius: 999px;
-  padding: 8px 14px;
-  font-size: 12px;
   color: var(--color-text-muted);
   cursor: pointer;
-  transition: border-color 0.2s ease, color 0.2s ease;
+  transition: background 0.2s ease, color 0.2s ease;
 }
 
-.speak-toggle:hover {
-  border-color: var(--color-primary);
+.sound-toggle:hover {
+  background: #f2f4fa;
   color: var(--color-primary);
 }
 
-.speak-toggle.is-off {
-  color: #b6bccd;
-  border-style: dashed;
+.sound-toggle.is-off {
+  color: #c2c7d6;
+}
+
+.sound-toggle svg {
+  width: 19px;
+  height: 19px;
 }
 
 .control-hint {

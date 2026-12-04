@@ -14,20 +14,25 @@ const { state, version, check } = useBackendHealth()
       </div>
     </div>
 
-    <div class="health" :class="state">
-      <span class="dot" />
-      <span class="label">
-        {{
-          state === 'checking'
-            ? '检测中…'
-            : state === 'online'
-              ? `已连接 v${version}`
-              : '后端未连接'
-        }}
-      </span>
-      <button v-if="state === 'offline'" class="retry" type="button" @click="check">
-        重试
-      </button>
+    <div class="header-right">
+      <!-- 页面级操作入口（如自动朗读开关）由使用方填充 -->
+      <slot name="actions" />
+
+      <div class="health" :class="state">
+        <span class="dot" />
+        <span class="label">
+          {{
+            state === 'checking'
+              ? '检测中…'
+              : state === 'online'
+                ? `已连接 v${version}`
+                : '后端未连接'
+          }}
+        </span>
+        <button v-if="state === 'offline'" class="retry" type="button" @click="check">
+          重试
+        </button>
+      </div>
     </div>
   </header>
 </template>
@@ -75,6 +80,12 @@ const { state, version, check } = useBackendHealth()
 .brand-text span {
   font-size: 12px;
   color: var(--color-text-muted);
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .health {
