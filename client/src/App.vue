@@ -1,25 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { fetchHealth } from '@/services/health.service'
+import { useBackendHealth } from '@/composables/useBackendHealth'
 
-type ConnectionState = 'checking' | 'online' | 'offline'
-
-/** 后端连通状态，模块 1 只验证前后端能否跑通，真正的对话界面在后续模块里加 */
-const connection = ref<ConnectionState>('checking')
-const serverVersion = ref('')
-
-async function checkBackend(): Promise<void> {
-  connection.value = 'checking'
-  try {
-    const health = await fetchHealth()
-    serverVersion.value = health.version
-    connection.value = 'online'
-  } catch {
-    connection.value = 'offline'
-  }
-}
-
-onMounted(checkBackend)
+const { state: connection, version: serverVersion, check: checkBackend } = useBackendHealth()
 </script>
 
 <template>
@@ -43,11 +25,6 @@ onMounted(checkBackend)
         </span>
         <button class="retry" type="button" @click="checkBackend">重新检测</button>
       </div>
-
-      <p class="note">
-        当前完成的是工程骨架：前端 Vue3 + Vite + TypeScript、后端 NestJS，接口统一挂在
-        <code>/api</code> 下。虚拟形象、录音、语音识别、对话、文件上传会在后续模块逐个接入。
-      </p>
     </section>
   </main>
 </template>
@@ -127,17 +104,5 @@ onMounted(checkBackend)
 .retry:hover {
   border-color: var(--color-primary);
   color: var(--color-primary);
-}
-
-.note {
-  color: var(--color-text-muted);
-  font-size: 14px;
-}
-
-code {
-  background: #f1f3f9;
-  border-radius: 4px;
-  padding: 1px 5px;
-  font-size: 13px;
 }
 </style>

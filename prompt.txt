@@ -36,7 +36,7 @@
 1. 使用 Conventional Commits 规范，提交信息全部中文
    可选 type：feat / fix / docs / style / refactor / perf / chore / test
 2. 细粒度提交：完成一个最小单元就提交，禁止一次性提交大块功能
-3. 每次给我输出代码的时候，同时告诉我对应的 git commit message，方便我提交到 GitHub
+3. 你写完小单元功能就自己提交git，不用等我
 
 ## 交付方式
 每次只完成一个小模块，输出代码 + 说明；完成后我测试，没问题再继续下一个模块。
