@@ -131,11 +131,8 @@ async function requestReply(text: string): Promise<void> {
   }
 }
 
-function speak(message: ChatMessage): void {
-  if (!autoSpeak.value) {
-    return
-  }
-
+/** 真正发起朗读；回放也走这里，不受自动朗读开关约束 */
+function play(message: ChatMessage): void {
   speakingMessageId.value = message.id
   speakingSentence.value = 0
 
@@ -160,6 +157,18 @@ function speak(message: ChatMessage): void {
     },
     { language: language.value },
   )
+}
+
+function speak(message: ChatMessage): void {
+  if (!autoSpeak.value) {
+    return
+  }
+  play(message)
+}
+
+/** 手动重播某条回复：即使自动朗读关了也要能再听一遍 */
+function replayReply(message: ChatMessage): void {
+  play(message)
 }
 
 function stopSpeaking(): void {
@@ -306,6 +315,7 @@ async function handleClearMaterial(): Promise<void> {
             :pending="pending"
             :speaking-id="speakingMessageId"
             :speaking-sentence="speakingSentence"
+            @replay="replayReply"
           />
         </div>
 

@@ -31,6 +31,11 @@ const props = withDefaults(
   },
 )
 
+const emit = defineEmits<{
+  /** 手动重播某条 Buddy 回复 */
+  replay: [message: ChatMessage]
+}>()
+
 const scroller = ref<HTMLElement | null>(null)
 
 async function scrollToBottom(): Promise<void> {
@@ -71,6 +76,30 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
         </span>
       </p>
       <p v-else class="text">{{ message.text }}</p>
+
+      <div v-if="message.role === 'assistant'" class="bubble-actions">
+        <button
+          class="replay-btn"
+          type="button"
+          title="重新朗读"
+          :aria-label="`重新朗读这条回复`"
+          @click="emit('replay', message)"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M11 5 6.5 9H3v6h3.5L11 19V5z" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            <path d="M18.5 6a8.5 8.5 0 0 1 0 12" />
+          </svg>
+        </button>
+      </div>
     </div>
 
     <div v-if="interim" class="bubble bubble--user bubble--interim">
@@ -143,6 +172,34 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
 .role {
   font-size: 11px;
   opacity: 0.72;
+}
+
+.bubble-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.replay-btn {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-faint);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.replay-btn:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-primary);
+}
+
+.replay-btn svg {
+  width: 16px;
+  height: 16px;
 }
 
 .text {
