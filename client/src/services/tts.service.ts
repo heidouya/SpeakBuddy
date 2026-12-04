@@ -1,4 +1,5 @@
 import { splitSentences } from '@/utils/text'
+import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
 
 /**
  * 语音合成（TTS）服务。
@@ -6,6 +7,11 @@ import { splitSentences } from '@/utils/text'
  * 与 asr.service 对称：组件只依赖 TtsProvider 接口。
  * 后续要换成第三方付费语音（音色更好、支持流式）时，新增实现替换 ttsProvider 即可。
  */
+
+export interface TtsStartOptions {
+  /** 要朗读的语种，不传按英语 */
+  language?: LanguageCode
+}
 
 export interface TtsHandlers {
   /** 开始播放（整段）
@@ -21,22 +27,20 @@ export interface TtsHandlers {
 
 export interface TtsProvider {
   readonly supported: boolean
-  /** 朗读一段英文，会打断上一次未播完的内容 */
-  speak(text: string, handlers?: TtsHandlers): void
+  /** 朗读一段文本，会打断上一次未播完的内容 */
+  speak(text: string, handlers?: TtsHandlers, options?: TtsStartOptions): void
   /** 立即停止并清空队列 */
   stop(): void
+  /** 当前系统是否装了该语种的语音包，用于提前提示用户 */
+  hasVoice(language?: LanguageCode): Promise<boolean>
 }
 
-/** 优先挑选的语音名称（不同系统叫法不同，命中任意一个就行） */
-const PREFERRED_VOICE_HINTS = [
-  'Google US English',
-  'Microsoft Aria',
-  'Microsoft Jenny',
-  'Microsoft Guy',
-  'Samantha',
-  'Karen',
-  'Daniel',
-]
+/** 各语种优先挑选的语音名称（不同系统叫法不同，命中任意一个就行） */
+const PREFERRED_VOICE_HINTS: Record<string, string[]> = {
+  en: ['Google US English', 'Microsoft Aria', 'Microsoft Jenny', 'Microsoft Guy', 'Samantha', 'Karen', 'Daniel'],
+  ja: ['Google 日本語', 'Microsoft Nanami', 'Microsoft Keita', 'Kyoko', 'Otoya', 'O-ren'],
+  zh: ['Google 普通话', 'Microsoft Xiaoxiao', 'Microsoft Yunxi', 'Tingting', 'Ting-Ting', 'Mei-Jia', 'Huihui'],
+}
 
 let cachedVoices: SpeechSynthesisVoice[] = []
 
@@ -58,21 +62,54 @@ if (typeof window !== 'undefined' && window.speechSynthesis) {
   })
 }
 
-function pickEnglishVoice(): SpeechSynthesisVoice | undefined {
-  const voices = loadVoices()
-  const englishVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith('en'))
-  if (englishVoices.length === 0) {
+/** 语音列表可能异步加载，给它一点时间；超时就用现有结果 */
+function waitForVoices(timeout = 800): Promise<SpeechSynthesisVoice[]> {
+  const ready = loadVoices()
+  if (ready.length > 0) {
+    return Promise.resolve(ready)
+  }
+
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (): void => {
+      if (settled) {
+        return
+      }
+      settled = true
+      resolve(loadVoices())
+    }
+
+    window.speechSynthesis?.addEventListener('voiceschanged', finish, { once: true })
+    window.setTimeout(finish, timeout)
+  })
+}
+
+/** 按语种挑音色：先按语言前缀过滤，再优先取常见的高质量音色 */
+function pickVoice(voices: SpeechSynthesisVoice[], ttsLang: string, language: LanguageCode): SpeechSynthesisVoice | undefined {
+  const prefix = ttsLang.split('-')[0].toLowerCase()
+  const candidates = voices.filter((voice) => voice.lang.toLowerCase().startsWith(prefix))
+  if (candidates.length === 0) {
     return undefined
   }
 
-  for (const hint of PREFERRED_VOICE_HINTS) {
-    const matched = englishVoices.find((voice) => voice.name.includes(hint))
+  const exact = candidates.find((voice) => voice.lang.toLowerCase() === ttsLang.toLowerCase())
+  if (exact) {
+    return exact
+  }
+
+  for (const hint of PREFERRED_VOICE_HINTS[language] ?? []) {
+    const matched = candidates.find((voice) => voice.name.includes(hint))
     if (matched) {
       return matched
     }
   }
 
-  return englishVoices.find((voice) => voice.lang.toLowerCase().startsWith('en-us')) ?? englishVoices[0]
+  return candidates[0]
+}
+
+function missingVoiceHint(language: LanguageCode): string {
+  const label = findLanguage(language).label
+  return `当前设备没有安装${label}语音包，暂时只能看文字。可以在系统设置里添加${label}语音后重新进入页面。`
 }
 
 class WebSpeechTts implements TtsProvider {
@@ -80,12 +117,23 @@ class WebSpeechTts implements TtsProvider {
   private session = 0
   private sentences: string[] = []
   private handlers: TtsHandlers = {}
+  private voice: SpeechSynthesisVoice | undefined
+  private ttsLang = 'en-US'
 
   get supported(): boolean {
     return typeof window !== 'undefined' && 'speechSynthesis' in window
   }
 
-  speak(text: string, handlers: TtsHandlers = {}): void {
+  async hasVoice(language: LanguageCode = DEFAULT_LANGUAGE): Promise<boolean> {
+    if (!this.supported) {
+      return false
+    }
+    const option = findLanguage(language)
+    const voices = await waitForVoices()
+    return Boolean(pickVoice(voices, option.ttsLang, option.code))
+  }
+
+  speak(text: string, handlers: TtsHandlers = {}, options: TtsStartOptions = {}): void {
     if (!this.supported) {
       handlers.onError?.('当前浏览器不支持语音播放，请使用 Chrome 或 Edge')
       return
@@ -93,15 +141,37 @@ class WebSpeechTts implements TtsProvider {
 
     this.stop()
 
-    const sentences = splitSentences(text)
+    const language = findLanguage(options.language)
+    const sentences = splitSentences(text, language.code)
     if (sentences.length === 0) {
       return
     }
 
     this.session += 1
+    const token = this.session
     this.sentences = sentences
     this.handlers = handlers
-    this.speakAt(0, this.session)
+    this.ttsLang = language.ttsLang
+
+    void this.startPlayback(token, language.code)
+  }
+
+  private async startPlayback(token: number, language: LanguageCode): Promise<void> {
+    const voices = await waitForVoices()
+    if (token !== this.session) {
+      return
+    }
+
+    const voice = pickVoice(voices, this.ttsLang, language)
+    if (!voice) {
+      // 宁可不出声，也不要用别的语种音色去念，听起来完全是乱的
+      this.handlers.onError?.(missingVoiceHint(language))
+      this.handlers.onEnd?.()
+      return
+    }
+
+    this.voice = voice
+    this.speakAt(0, token)
   }
 
   stop(): void {
@@ -124,13 +194,12 @@ class WebSpeechTts implements TtsProvider {
     }
 
     const utterance = new SpeechSynthesisUtterance(this.sentences[index])
-    utterance.lang = 'en-US'
+    utterance.lang = this.ttsLang
     utterance.rate = 0.95
     utterance.pitch = 1
 
-    const voice = pickEnglishVoice()
-    if (voice) {
-      utterance.voice = voice
+    if (this.voice) {
+      utterance.voice = this.voice
     }
 
     utterance.onstart = () => {
