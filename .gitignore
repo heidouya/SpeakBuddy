@@ -32,3 +32,6 @@ Thumbs.db
 
 # 个人备忘与本地临时文件，不进仓库
 .local/
+
+# 评测跑批产物：包含模型原文与时间戳，属于一次性观测数据
+server/eval/reports/

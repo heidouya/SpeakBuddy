@@ -114,6 +114,14 @@ function resolveProfile(language: LanguageCode): LanguageProfile {
 }
 
 /**
+ * 该语种的纠错提示前缀，例如英语的 "Small tip:"。
+ * 评测脚本要靠它判断「有没有给提示」，避免在评测里再抄一份标签导致两边走偏。
+ */
+export function tipLabelFor(language: LanguageCode): string {
+  return resolveProfile(language).tipLabel;
+}
+
+/**
  * 材料语种是否与练习语种不同。
  * 拉丁字母材料无法区分英法德，只在「拉丁 vs 中日韩」这种跨文字体系时才判定为不同，
  * 避免把英文材料配英语练习误判成不一致。

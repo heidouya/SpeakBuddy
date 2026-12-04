@@ -10,6 +10,7 @@
     "build:server": "npm --prefix server run build",
     "build": "npm run build:client && npm run build:server",
     "test:server": "npm --prefix server run test",
+    "eval": "npm --prefix server run eval",
     "check:docs": "node scripts/check-docs.mjs"
   }
 }
