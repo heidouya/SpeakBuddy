@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { maskKey } from '@/services/llm-key.store'
 import { verifyLlmKey } from '@/services/llm.service'
 import type {
   LlmConfigResponse,
@@ -38,6 +39,9 @@ const reveal = ref(false)
 const testing = ref(false)
 const error = ref('')
 const successText = ref('')
+/** 状态行配色：连接成功用绿，清除之类的说明用中性灰 */
+const successTone = ref<'ok' | 'info'>('ok')
+/** 清除是两段式：第一下变成「确认清除？」，三秒没动就退回 */
 const confirmClear = ref(false)
 const keyInput = ref<HTMLInputElement | null>(null)
 
@@ -46,13 +50,23 @@ const selected = computed<LlmProviderOption | null>(
   () => providers.value.find((item) => item.id === provider.value) ?? null,
 )
 
+/** 已经存过密钥时，用状态条明示「现在用的是哪把」，清除按钮也放在这里 */
+const hasSaved = computed(() => props.saved !== null)
+const savedLabel = computed(
+  () => providers.value.find((item) => item.id === props.saved?.provider)?.label ?? '自定义厂商',
+)
+const savedMask = computed(() => (props.saved ? maskKey(props.saved.apiKey) : ''))
+
 const canSubmit = computed(() => !testing.value && apiKey.value.trim().length > 0 && !!provider.value)
 
 let closeTimer: number | undefined
+let confirmTimer: number | undefined
 
 function resetTimer(): void {
   window.clearTimeout(closeTimer)
+  window.clearTimeout(confirmTimer)
   closeTimer = undefined
+  confirmTimer = undefined
 }
 
 watch(
@@ -68,6 +82,7 @@ watch(
     testing.value = false
     error.value = ''
     successText.value = ''
+    successTone.value = 'ok'
     confirmClear.value = false
     reveal.value = false
     provider.value = props.saved?.provider ?? props.defaultProvider ?? props.config?.defaultProvider ?? null
@@ -77,11 +92,8 @@ watch(
     document.body.style.overflow = 'hidden'
 
     await nextTick()
+    // 只聚焦不选中：全选会让密码框里出现一大块灰色高亮，像是渲染坏了
     keyInput.value?.focus()
-    if (props.saved) {
-      // 已有密钥时全选，方便直接粘贴覆盖
-      keyInput.value?.select()
-    }
   },
 )
 
@@ -109,6 +121,7 @@ async function submit(): Promise<void> {
   testing.value = true
   error.value = ''
   successText.value = ''
+  successTone.value = 'ok'
 
   const settings: LlmKeySettings = { provider: provider.value, apiKey: apiKey.value.trim() }
 
@@ -130,17 +143,32 @@ function requestClose(): void {
   if (testing.value) {
     return
   }
+  resetTimer()
+  confirmClear.value = false
   emit('close')
 }
 
-function clearSaved(): void {
+/** 清除：第一下只变成确认态，用户看得到「接下来会发生什么」 */
+function requestClear(): void {
   if (!confirmClear.value) {
     confirmClear.value = true
+    window.clearTimeout(confirmTimer)
+    confirmTimer = window.setTimeout(() => {
+      confirmClear.value = false
+    }, 3000)
     return
   }
+
+  window.clearTimeout(confirmTimer)
   confirmClear.value = false
   emit('cleared')
-  emit('close')
+
+  // 清完不关窗：多数人是为了换一把，留着输入框直接填
+  apiKey.value = ''
+  error.value = ''
+  successTone.value = 'info'
+  successText.value = '已清除这台设备保存的密钥，填一把新的就能继续用'
+  keyInput.value?.focus()
 }
 
 /** 点遮罩关闭，点面板内部不关 */
@@ -253,7 +281,37 @@ function onOverlayClick(event: MouseEvent): void {
                   </svg>
                 </button>
               </div>
-              <p v-if="selected" class="field-hint">
+              <!-- 已保存时给出明确状态条，清除入口就在这里，不用去角落里找 -->
+              <div v-if="hasSaved" class="saved-bar">
+                <span class="saved-dot" aria-hidden="true" />
+                <span class="saved-text">
+                  已保存 <strong>{{ savedLabel }}</strong> · {{ savedMask }}
+                </span>
+                <button
+                  class="clear-btn"
+                  :class="{ 'is-confirm': confirmClear }"
+                  type="button"
+                  :aria-label="confirmClear ? '再次点击确认清除已保存的密钥' : '清除已保存的密钥'"
+                  @click="requestClear"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 7h16M10 7V5h4v2" />
+                    <path d="M6.8 7l.7 12.1a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4L17.2 7" />
+                    <path d="M10.5 11v5.5M13.5 11v5.5" />
+                  </svg>
+                  {{ confirmClear ? '确认清除？' : '清除' }}
+                </button>
+              </div>
+
+              <p v-if="selected && !hasSaved" class="field-hint">
                 还没有密钥？
                 <a :href="selected.keyUrl" target="_blank" rel="noopener noreferrer">
                   去 {{ selected.label }} 申请 ↗
@@ -263,24 +321,21 @@ function onOverlayClick(event: MouseEvent): void {
             </div>
 
             <p v-if="error" class="status status--error" role="alert">{{ error }}</p>
-            <p v-else-if="successText" class="status status--ok">{{ successText }}</p>
+            <p
+              v-else-if="successText"
+              class="status"
+              :class="successTone === 'info' ? 'status--info' : 'status--ok'"
+            >
+              {{ successText }}
+            </p>
 
             <footer class="foot">
-              <button
-                v-if="saved"
-                class="btn-text"
-                type="button"
-                :disabled="testing"
-                @click="clearSaved"
-              >
-                {{ confirmClear ? '再点一次确认清除' : '清除已保存的 Key' }}
-              </button>
               <span class="spacer" />
               <button class="btn-ghost" type="button" :disabled="testing" @click="requestClose">
                 取消
               </button>
               <button class="btn-primary" type="button" :disabled="!canSubmit" @click="submit">
-                {{ testing ? '测试中…' : successText ? '已连接' : '测试并保存' }}
+                {{ testing ? '测试中…' : successText && successTone === 'ok' ? '已连接' : '测试并保存' }}
               </button>
             </footer>
 
@@ -602,18 +657,78 @@ function onOverlayClick(event: MouseEvent): void {
   cursor: default;
 }
 
-.btn-text {
-  padding: 0;
-  border: none;
-  background: none;
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--color-text-faint);
-  cursor: pointer;
+/* 已保存状态条：一眼看到「现在用的是哪把」，清除按钮就长在这里 */
+.saved-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hover);
 }
 
-.btn-text:hover {
+.saved-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-success);
+}
+
+.saved-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+}
+
+.saved-text strong {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.clear-btn {
+  flex: none;
+  margin-left: auto;
+  height: 27px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.clear-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.clear-btn:hover {
+  border-color: var(--color-danger);
   color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.clear-btn.is-confirm {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.status--info {
+  color: var(--color-text-muted);
+  background: var(--color-surface-hover);
 }
 
 .privacy {
