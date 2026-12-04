@@ -221,13 +221,17 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
 .bubble-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
 }
 
-.replay-btn {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
+.replay-btn,
+.translate-btn {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -236,7 +240,12 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
   transition: background 0.2s ease, color 0.2s ease;
 }
 
-.replay-btn:hover {
+.replay-btn {
+  width: 28px;
+}
+
+.replay-btn:hover,
+.translate-btn:hover:not(:disabled) {
   background: var(--color-surface-hover);
   color: var(--color-primary);
 }
@@ -244,6 +253,7 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
 .replay-btn svg {
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
 }
 
 .translation {
@@ -260,20 +270,8 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
 }
 
 .translate-btn {
-  height: 26px;
   padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text-faint);
   font-size: 12px;
-  cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease;
-}
-
-.translate-btn:hover:not(:disabled) {
-  background: var(--color-surface-hover);
-  color: var(--color-primary);
 }
 
 .translate-btn:disabled {
