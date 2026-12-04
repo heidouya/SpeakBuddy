@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadGatewayException, Inject, Injectable } from '@nestjs/common';
 import { LLM_PROVIDER } from '../llm/llm.tokens.js';
 import type { LlmCredentials, LlmProvider } from '../llm/llm.types.js';
 import { SessionService } from '../session/session.service.js';
@@ -12,6 +12,12 @@ export interface SendMessageResult {
   sessionId: string;
   reply: string;
 }
+
+/** 流式对话吐出的事件；控制器按类型翻成 SSE 事件名 */
+export type ChatStreamChunk =
+  | { type: 'session'; sessionId: string }
+  | { type: 'delta'; text: string }
+  | { type: 'done'; reply: string };
 
 @Injectable()
 export class ChatService {
@@ -40,6 +46,48 @@ export class ChatService {
     this.sessions.appendTurn(session.id, 'assistant', reply);
 
     return { sessionId: session.id, reply };
+  }
+
+  /**
+   * 流式版本：先告诉前端会话 id，再逐段吐文本，最后落历史。
+   *
+   * 历史仍然只有「全部拿到之后」才写：客户端中途断开等于这次没成，
+   * 写一半的回复进去会让下一轮上下文莫名其妙。
+   */
+  async *streamMessage(
+    dto: SendMessageDto,
+    credentials?: LlmCredentials,
+    signal?: AbortSignal,
+  ): AsyncGenerator<ChatStreamChunk> {
+    const session = this.sessions.getOrCreate(dto.sessionId);
+
+    const messages = buildChatMessages({
+      material: session.material,
+      language: dto.language,
+      history: session.turns,
+      userText: dto.text,
+    });
+
+    yield { type: 'session', sessionId: session.id };
+
+    let reply = '';
+    for await (const delta of this.llm.chatStream(messages, { signal }, credentials)) {
+      reply += delta;
+      yield { type: 'delta', text: delta };
+    }
+
+    const trimmed = reply.trim();
+    if (!trimmed) {
+      throw new BadGatewayException({
+        message: '大模型没有返回内容，请再试一次',
+        code: 'llm_empty_reply',
+      });
+    }
+
+    this.sessions.appendTurn(session.id, 'user', dto.text);
+    this.sessions.appendTurn(session.id, 'assistant', trimmed);
+
+    yield { type: 'done', reply: trimmed };
   }
 
   /** 直译一条 Buddy 回复成中文；不写会话历史，失败也不影响对话上下文 */

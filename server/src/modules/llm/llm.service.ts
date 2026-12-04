@@ -120,6 +120,143 @@ export class LlmService implements LlmProvider {
     return content;
   }
 
+  /**
+   * 流式对话：按 OpenAI 兼容协议的 SSE 逐块读，只取 delta.content。
+   *
+   * 上游用 `stream: true`，响应体是 `data: {...}\n\n` 的行序列，最后一行 `data: [DONE]`。
+   * 这里按行缓冲而不是按块解析：一个 chunk 可能截断在 JSON 中间，
+   * 只有攒到换行才说明这一行完整。
+   */
+  async *chatStream(
+    messages: LlmMessage[],
+    options: LlmChatOptions = {},
+    credentials?: LlmCredentials,
+  ): AsyncGenerator<string> {
+    const config = this.pickConfig(credentials);
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout;
+
+    const response = await this.openStream(
+      config,
+      {
+        model: config.model,
+        messages,
+        temperature: options.temperature ?? this.temperature,
+        max_tokens: options.maxTokens ?? this.maxTokens,
+        stream: true,
+      },
+      signal,
+    );
+
+    const body = response.body;
+    if (!body) {
+      throw new BadGatewayException({
+        message: '大模型没有返回内容，请再试一次',
+        code: 'llm_empty_reply',
+      });
+    }
+
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          return;
+        }
+
+        buffer += decoder.decode(value, { stream: true });
+
+        let newline = buffer.indexOf('\n');
+        while (newline >= 0) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          newline = buffer.indexOf('\n');
+
+          if (!line.startsWith('data:')) {
+            continue;
+          }
+
+          const payload = line.slice('data:'.length).trim();
+          if (payload === '[DONE]') {
+            return;
+          }
+
+          const delta = this.readDelta(payload);
+          if (delta) {
+            yield delta;
+          }
+        }
+      }
+    } finally {
+      // 调用方提前 break 或不看了，要把上游连接关掉，别让它继续生成
+      await reader.cancel().catch(() => undefined);
+    }
+  }
+
+  /** 从一行 SSE data 里取增量文本；心跳、usage 尾块、坏行都返回空串 */
+  private readDelta(payload: string): string {
+    try {
+      const chunk = JSON.parse(payload) as {
+        choices?: Array<{ delta?: { content?: string | null } }>;
+      };
+      const content = chunk.choices?.[0]?.delta?.content;
+      return typeof content === 'string' ? content : '';
+    } catch {
+      // 厂商偶尔会插注释行或半截 JSON，跳过即可，不影响后续解析
+      return '';
+    }
+  }
+
+  /** 发起流式请求，共用非流式那套错误映射 */
+  private async openStream(
+    config: ResolvedConfig,
+    body: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    let response: Response;
+    try {
+      response = await fetch(`${config.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+          Accept: 'text/event-stream',
+        },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+        throw new RequestTimeoutException({
+          message: '大模型响应超时，请再试一次',
+          code: 'llm_timeout',
+        });
+      }
+      this.logger.error(
+        `请求大模型失败（${config.provider}）：${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new BadGatewayException({
+        message: '连不上模型厂商，请检查本机网络后再试',
+        code: 'llm_unreachable',
+      });
+    }
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      this.logger.error(
+        `大模型返回 ${response.status}（${config.provider}，${config.source === 'request' ? '访客密钥' : '服务端密钥'}）：${detail.slice(0, 300)}`,
+      );
+      throw this.mapHttpError(response.status, config.source);
+    }
+
+    return response;
+  }
+
   /** 用一条极短的请求验证密钥，失败会抛出带 code 的异常由前端展示 */
   async verify(credentials: LlmCredentials): Promise<LlmVerifyResult> {
     const config = this.pickConfig(credentials);

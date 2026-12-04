@@ -150,3 +150,107 @@ describe('LlmService', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+/** 造一个 SSE 响应体，chunk 之间刻意切开，模拟真实的分包 */
+function sseResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(chunk));
+      }
+      controller.close();
+    },
+  });
+
+  return { ok: true, status: 200, body } as unknown as Response;
+}
+
+function deltaLine(text: string): string {
+  return `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`;
+}
+
+async function collect(stream: AsyncGenerator<string>): Promise<string[]> {
+  const out: string[] = [];
+  for await (const chunk of stream) {
+    out.push(chunk);
+  }
+  return out;
+}
+
+describe('LlmService.chatStream', () => {
+  it('按增量吐出内容，并在 [DONE] 处停下', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sseResponse([deltaLine('Hel'), deltaLine('lo'), 'data: [DONE]\n\n', deltaLine('不该出现')]),
+      ),
+    );
+
+    const service = createService({ LLM_API_KEY: 'sk-server-123456' });
+    const chunks = await collect(service.chatStream([{ role: 'user', content: 'hi' }]));
+
+    expect(chunks).toEqual(['Hel', 'lo']);
+  });
+
+  it('一行被拆在两个 chunk 里也能拼回来', async () => {
+    const line = deltaLine('完整的一句');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sseResponse([line.slice(0, 12), line.slice(12), 'data: [DO', 'NE]\n\n']),
+      ),
+    );
+
+    const service = createService({ LLM_API_KEY: 'sk-server-123456' });
+    const chunks = await collect(service.chatStream([{ role: 'user', content: 'hi' }]));
+
+    expect(chunks.join('')).toBe('完整的一句');
+  });
+
+  it('心跳、空 delta 与坏 JSON 都不影响后续解析', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sseResponse([
+          ': keep-alive\n\n',
+          'data: {坏掉的 json}\n\n',
+          `data: ${JSON.stringify({ choices: [{ delta: { role: 'assistant' } }] })}\n\n`,
+          deltaLine('ok'),
+          'data: [DONE]\n\n',
+        ]),
+      ),
+    );
+
+    const service = createService({ LLM_API_KEY: 'sk-server-123456' });
+    const chunks = await collect(service.chatStream([{ role: 'user', content: 'hi' }]));
+
+    expect(chunks).toEqual(['ok']);
+  });
+
+  it('请求体带 stream 标记，Accept 声明事件流', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService({ LLM_API_KEY: 'sk-server-123456' });
+    await collect(service.chatStream([{ role: 'user', content: 'hi' }]));
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).stream).toBe(true);
+    expect((init.headers as Record<string, string>).Accept).toBe('text/event-stream');
+  });
+
+  it('鉴权失败照样映射成 llm_key_invalid', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => errorResponse(401)));
+
+    const service = createService();
+    await expect(
+      collect(
+        service.chatStream([{ role: 'user', content: 'hi' }], undefined, {
+          provider: 'deepseek',
+          apiKey: 'sk-wrong-123456',
+        }),
+      ),
+    ).rejects.toSatisfy((error: unknown) => errorCode(error) === 'llm_key_invalid');
+  });
+});

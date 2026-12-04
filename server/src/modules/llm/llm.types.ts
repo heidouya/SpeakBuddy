@@ -10,6 +10,8 @@ export interface LlmMessage {
 export interface LlmChatOptions {
   temperature?: number;
   maxTokens?: number;
+  /** 外部取消信号；客户端断开时用它中止上游请求，避免白跑一次生成 */
+  signal?: AbortSignal;
 }
 
 /**
@@ -62,6 +64,15 @@ export interface LlmProvider {
     options?: LlmChatOptions,
     credentials?: LlmCredentials,
   ): Promise<string>;
+  /**
+   * 流式返回增量文本，逐段 yield。
+   * 调用方拿到的拼接结果应当与 chat() 一致；中途断开就停止 yield。
+   */
+  chatStream(
+    messages: LlmMessage[],
+    options?: LlmChatOptions,
+    credentials?: LlmCredentials,
+  ): AsyncGenerator<string>;
   /** 试调一次极短的请求，确认密钥可用 */
   verify(credentials: LlmCredentials): Promise<LlmVerifyResult>;
 }
