@@ -153,9 +153,21 @@ const avatarCaptionTitle = computed(() =>
   backendState.value === 'online' ? `后端已连接 v${backendVersion.value}` : '',
 )
 
+/**
+ * 密钥类错误不弹面板：说话说到一半被模态框抢走焦点太突兀。
+ * 改成提示行后面挂一个按钮，点不点由用户决定。
+ */
+const keyIssue = ref<{ label: string; notice: string } | null>(null)
+
 /** 输入区下方那行提示只占一个位置，按优先级挑一条显示 */
-const hint = computed<{ text: string; tone: 'error' | 'muted' } | null>(() => {
-  if (chatError.value) return { text: chatError.value, tone: 'error' }
+const hint = computed<{ text: string; tone: 'error' | 'muted'; action?: string } | null>(() => {
+  if (chatError.value) {
+    return {
+      text: chatError.value,
+      tone: 'error',
+      action: keyIssue.value && !llmDialogOpen.value ? keyIssue.value.label : undefined,
+    }
+  }
   // 掉线时形象和那一句已经说清楚了，这里不再重复一遍
   if (backendState.value === 'offline') return null
   if (llmBlocked.value) return { text: '先在设置里填一个大模型 Key，就能开口练习了', tone: 'muted' }
@@ -164,6 +176,11 @@ const hint = computed<{ text: string; tone: 'error' | 'muted' } | null>(() => {
   if (languageNotice.value) return { text: languageNotice.value, tone: 'muted' }
   return null
 })
+
+/** 用户点了提示行上的「去填写」，才把面板叫出来 */
+function openKeyIssue(): void {
+  openLlmDialog(keyIssue.value?.notice ?? '')
+}
 
 function handleStart(): void {
   recording.value = true
@@ -203,11 +220,11 @@ function describeError(error: unknown, fallback: string): string {
       // 请求层已经确认连不上，别让形象继续笑
       markOffline()
     } else if (error.code === 'llm_key_missing') {
-      openLlmDialog('还没有填写密钥，填好就能开始练习')
+      keyIssue.value = { label: '去填写', notice: '还没有填写密钥，填好就能开始练习' }
     } else if (error.code === 'llm_key_invalid' || error.code === 'llm_key_malformed') {
-      openLlmDialog('这把密钥被厂商拒绝了，请检查是否复制完整、是否已经过期')
+      keyIssue.value = { label: '重新填写', notice: '这把密钥被厂商拒绝了，请检查是否复制完整、是否已经过期' }
     } else if (error.code === 'llm_server_key_invalid') {
-      openLlmDialog('站点自带的密钥失效了，可以先填一个自己的继续练')
+      keyIssue.value = { label: '换成我的 Key', notice: '站点自带的密钥失效了，可以先填一个自己的继续练' }
     }
   }
   return error instanceof Error ? error.message : fallback
@@ -216,6 +233,7 @@ function describeError(error: unknown, fallback: string): string {
 function handleLlmSaved(settings: LlmKeySettings): void {
   saveLlmKey(settings)
   chatError.value = ''
+  keyIssue.value = null
   showSetupNotice('已接入，按住按钮就能开始练习了')
 }
 
@@ -410,7 +428,7 @@ async function handleClearMaterial(): Promise<void> {
       <template #actions>
         <button
           class="settings-toggle"
-          :class="{ 'needs-setup': llmBlocked }"
+          :class="{ 'needs-setup': llmBlocked || keyIssue }"
           type="button"
           :title="llmButtonLabel"
           :aria-label="llmButtonLabel"
@@ -535,11 +553,19 @@ async function handleClearMaterial(): Promise<void> {
             <Transition name="hint" mode="out-in">
               <p
                 v-if="hint"
-                :key="hint.text"
+                :key="`${hint.text}-${hint.action ?? ''}`"
                 class="control-hint"
                 :class="{ 'control-hint--error': hint.tone === 'error' }"
               >
-                {{ hint.text }}
+                <span>{{ hint.text }}</span>
+                <button
+                  v-if="hint.action"
+                  class="hint-action"
+                  type="button"
+                  @click="openKeyIssue"
+                >
+                  {{ hint.action }}
+                </button>
               </p>
             </Transition>
           </div>
@@ -766,10 +792,37 @@ async function handleClearMaterial(): Promise<void> {
 .control-hint {
   font-size: 12px;
   color: var(--color-text-faint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
 }
 
 .control-hint--error {
   color: var(--color-danger);
+}
+
+/* 密钥类错误的修复入口：跟提示同一行，字不大但能点 */
+.hint-action {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.hint-action:hover {
+  color: var(--color-primary);
+}
+
+.hint-action:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 @media (prefers-reduced-motion: reduce) {
