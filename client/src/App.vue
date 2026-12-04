@@ -2,13 +2,16 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import Avatar from '@/components/Avatar.vue'
 import ChatHistory from '@/components/ChatHistory.vue'
+import MaterialPanel from '@/components/MaterialPanel.vue'
 import Recorder from '@/components/Recorder.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import type { AsrResult } from '@/services/asr.service'
 import { sendMessage } from '@/services/chat.service'
+import { clearMaterial, uploadMaterial } from '@/services/file.service'
 import { ttsProvider } from '@/services/tts.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
 import { createMessage, type ChatMessage } from '@/types/chat'
+import type { MaterialState } from '@/types/material'
 
 const messages = ref<ChatMessage[]>([])
 /** 实时识别中、尚未定稿的文本 */
@@ -16,10 +19,15 @@ const interimText = ref('')
 const recording = ref(false)
 /** 已发请求、等待模型回复 */
 const pending = ref(false)
-/** 会话 id，首次对话由后端创建后回填 */
+/** 会话 id，首次对话或首次上传材料时由后端创建后回填 */
 const sessionId = ref<string>()
 /** 接口错误提示，展示在输入区下方 */
 const chatError = ref('')
+
+/** 学习材料：上传成功后的文件名、字符数与正文 */
+const material = ref<MaterialState | null>(null)
+const materialLoading = ref(false)
+const materialError = ref('')
 
 /** 是否自动朗读回复，用户可随时关掉 */
 const autoSpeak = ref(true)
@@ -125,6 +133,43 @@ function toggleAutoSpeak(): void {
 
 // 离开页面时一定要停掉，否则语音会继续念
 onBeforeUnmount(stopSpeaking)
+
+async function handleUpload(file: File): Promise<void> {
+  materialLoading.value = true
+  materialError.value = ''
+
+  try {
+    const result = await uploadMaterial(file, sessionId.value)
+    sessionId.value = result.sessionId
+    material.value = {
+      fileName: result.fileName,
+      text: result.text,
+      charCount: result.charCount,
+      truncated: result.truncated,
+    }
+  } catch (error) {
+    materialError.value = error instanceof Error ? error.message : '上传失败，请稍后再试'
+  } finally {
+    materialLoading.value = false
+  }
+}
+
+async function handleClearMaterial(): Promise<void> {
+  materialError.value = ''
+
+  // 还没跟后端建立会话时，材料只存在前端，直接清掉即可
+  if (!sessionId.value) {
+    material.value = null
+    return
+  }
+
+  try {
+    await clearMaterial(sessionId.value)
+    material.value = null
+  } catch (error) {
+    materialError.value = error instanceof Error ? error.message : '清空失败，请稍后再试'
+  }
+}
 </script>
 
 <template>
@@ -203,22 +248,15 @@ onBeforeUnmount(stopSpeaking)
       </section>
 
       <!-- 侧栏：学习材料 -->
-      <aside class="material">
-        <h2 class="panel-title">学习材料</h2>
-
-        <!-- TODO 模块 6：FileUpload 组件 -->
-        <div class="upload-placeholder">
-          <span class="upload-icon">+</span>
-          <span>上传 txt / pdf / docx</span>
-        </div>
-
-        <!-- TODO 模块 6：材料预览与清空 -->
-        <div class="preview-placeholder">
-          <p class="placeholder-text">解析出的材料会显示在这里</p>
-        </div>
-
-        <p class="panel-note">不上传材料也可以直接自由英文闲聊</p>
-      </aside>
+      <MaterialPanel
+        :material="material"
+        :loading="materialLoading"
+        :error="materialError"
+        class="material-column"
+        @upload="handleUpload"
+        @clear="handleClearMaterial"
+        @error="(message) => (materialError = message)"
+      />
     </main>
   </div>
 </template>
@@ -242,16 +280,12 @@ onBeforeUnmount(stopSpeaking)
   align-items: stretch;
 }
 
-.stage,
-.material {
+.stage {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   padding: 24px;
-}
-
-.stage {
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -326,54 +360,8 @@ onBeforeUnmount(stopSpeaking)
   color: var(--color-danger);
 }
 
-.material {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.panel-title {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.upload-placeholder {
-  border: 1.5px dashed #ccd4ee;
-  border-radius: var(--radius-md);
-  padding: 22px 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-text-muted);
-  font-size: 13px;
-  background: #fbfcff;
-}
-
-.upload-icon {
-  font-size: 20px;
-  line-height: 1;
-  color: var(--color-primary);
-}
-
-.preview-placeholder {
-  flex: 1;
-  min-height: 140px;
-  border-radius: var(--radius-md);
-  background: #f6f7fb;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-}
-
-.placeholder-text {
-  color: #a2a8ba;
-  font-size: 13px;
-}
-
-.panel-note {
-  font-size: 12px;
-  color: var(--color-text-muted);
+.material-column {
+  min-height: 0;
 }
 
 @media (max-width: 860px) {
