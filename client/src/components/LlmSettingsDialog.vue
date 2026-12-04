@@ -283,15 +283,17 @@ function onOverlayClick(event: MouseEvent): void {
 
             <div class="block">
               <label class="label" for="llm-key">API Key</label>
-              <div class="key-field">
+              <div class="key-field" :class="{ 'is-invalid': !!error }">
                 <input
                   id="llm-key"
                   ref="keyInput"
                   v-model="apiKey"
                   :type="reveal ? 'text' : 'password'"
                   :placeholder="selected ? `${selected.keyPrefix}…（粘贴后点下方按钮验证）` : '粘贴你的 API Key'"
+                  :aria-invalid="!!error"
                   autocomplete="off"
                   spellcheck="false"
+                  @input="error = ''"
                   @keydown.enter.prevent="submit"
                 />
                 <button
@@ -570,6 +572,17 @@ function onOverlayClick(event: MouseEvent): void {
 .key-field:focus-within {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px var(--color-ring);
+}
+
+/* 校验失败：边框转红，输入框本身也淡红一点，扫一眼就知道是哪一格有问题 */
+.key-field.is-invalid {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.key-field.is-invalid:focus-within {
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 18%, transparent);
 }
 
 .key-field input {
