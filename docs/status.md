@@ -1,6 +1,6 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `d33acfb`
+> 最后更新：2026-12-05，对应提交 `574e4e6`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
 > 落后太多时 `npm run check:docs` 会提示。
 
@@ -82,6 +82,10 @@
 - 维度截断是按需开启的：`EMBEDDING_SEND_DIMENSIONS=1` 才会在请求体里带 `dimensions`（智谱 `embedding-3`、OpenAI `text-embedding-3-*` 需要它才能输出 1024 维）；天然定维的模型（智谱 `embedding-2`、硅基流动 `bge-m3`）保持 0，避免上游把多余参数当非法字段直接 400
 - 语义检索的内存实现用余弦相似度排序，Postgres 实现走 `$queryRaw` 的 `ORDER BY embedding <=> $1::vector`，两者都跳过没有向量的词条
 - 实测（本地假向量服务 + 编译产物直接调工具）：存 `latte`（出处「咖啡店点单」）与 `deadline`（出处「项目会议」）后，`topic: "点咖啡"` 返回 `matchedBy: "topic"` 且 `latte` 排第一；不带 topic 返回 `matchedBy: "recent"` 且按保存时间倒序。假服务没起来时自动退回 `recent` + `topicNote`，没有任何异常抛出
+- **真库已联调（Supabase Postgres 17.12 + pgvector 0.8.2）**：连接走 Supavisor 连接池（`aws-1-ap-southeast-2.pooler.supabase.com:5432`，悉尼区），直连域名只有 AAAA 记录、本机没有 IPv6，用不了。两条迁移已落库：`20261204231739_init_vocab` 建表并带 `CREATE EXTENSION IF NOT EXISTS vector`，`20261204232300_embedding_hnsw_index` 建 `USING hnsw (embedding vector_cosine_ops)` 索引
+- 真库实测：存 `latte` / `deadline` 各返回 `storedIn: "postgres"`、`semantic: true`；重复存 `latte` 只更新出处不新增；查库确认两行 `vector_dims(embedding) = 1024`；`list_vocab` 带 `topic: "点咖啡"` 返回 `matchedBy: "topic"` 且 `latte` 在前。整条链路（存词 + 两次查询 + 一次嵌入调用）3.9 秒
+- 连接延迟：首次查询 2.0 秒（含 TLS 握手），热查询 188–245 ms；`list_vocab` 带 topic 的工具耗时 330–509 ms（含一次智谱 embedding 调用，模型 `embedding-2`，1024 维）
+- `GET /api/vocab?sessionId=…` 从真库读回两条，`storage: "postgres"`；后端启动日志依次出现「向量检索已启用：embedding-2（1024 维）」「生词本存储：Postgres」「Postgres 已连接」
 
 ## 当前对外能力
 
@@ -130,8 +134,10 @@
 - 「该不该调工具」目前没有任何离线断言，只有人工问两句看有没有 `tool` 事件；正解是主线第 3 项的工具选择评测
 - Postgres 那条路**从未对真库跑过**：本机没有 Postgres 也没有 Docker，只验证到「Prisma 生成客户端、编译通过、无库时退回内存」。upsert 的复合唯一键、时区与 `createdAt` 排序只有单测层面的断言，第一次接真库要重跑一遍存 / 读 / 重复存
 - 生词本界面是只读的：能看列表、不能手动新增 / 删除 / 标「已复习」，也没有分页与搜索，超过 50 条（`limit` 默认值）得自己改参数才看得到后面的
-- pgvector 那条路同样**从未对真库跑过**：本机没有 Postgres、没有 pgvector。`PrismaVocabStore` 的两条原始 SQL（`UPDATE … ::vector` 写入、`<=>` 排序）只有单测以外的假存储验证，第一次接真库要手动补 `CREATE EXTENSION IF NOT EXISTS vector;`（Prisma 生成的迁移不会带），并确认 `id::uuid` 转换与 `LIMIT $n` 绑定在真实驱动下成立
-- 语义复习没做 HNSW 索引：HNSW 要单独一条 `CREATE INDEX … USING hnsw (embedding vector_cosine_ops)`，写进迁移的注释里但没执行；词条量小的时候顺序扫描足够，上千条再补
+- 数据库在悉尼区（ap-southeast-2），跨境往返约 130 ms：热查询 188–245 ms，写词多一次往返。要更快就得重建项目并选新加坡；现阶段生词本一次查十几行，这点延迟用户感知不到
+- 连接必须用 Supavisor 池地址，且要带 `?sslmode=require&uselibpqcompat=true`：直连域名只有 IPv6（本机没有），而 pg 8.16 之后把 `sslmode=require` 当作 `verify-full`，Supavisor 的证书链是自签的，不带 `uselibpqcompat=true` 会报 `self-signed certificate in certificate chain`
+- Supabase 免费项目会休眠：闲置一段时间后第一次连接要多等几秒（冷启动），期间请求会慢或超时一次，重试即可
+- 真库只验证过 pgvector 这一条路：`<=>` 检索在 2 行数据上跑通，HNSW 索引已建但没有数据量能证明它被用上（几十行时规划器大概率走顺序扫描）
 - 向量是「词 + 出处句」一起嵌的，不是只嵌词：出处换了向量就重算。好处是能按场景召回，代价是同一个词换个例句就可能换个邻居
 - 嵌入模型没有指定厂商，实现只走 OpenAI 兼容协议；换到 768 / 1536 维的模型要同时改 schema 与 `EMBEDDING_DIMENSIONS` 并重跑迁移，已存向量全部作废。DeepSeek 没有 `/embeddings` 接口，它的 key 用在这里无效
 - 向量化在 `save_vocab` 里同步进行，有 8 秒超时：向量服务慢会让「存词」这一步变慢（但失败只是词条没向量，词还是存进去了）
@@ -154,13 +160,13 @@
 
 主线三项都落地了，之后又补了生词本界面与 pgvector 语义复习。下一个单元从「其他候选」里挑，建议顺序：会话与材料持久化 → 评测扩样 → 生词本从只读变可操作（删除 / 标已复习）。
 
-pgvector 单元遗留两笔欠账：① 真库上跑一次建表 + 写入 + `<=>` 检索（要先 `CREATE EXTENSION IF NOT EXISTS vector;`）；② 配一个真实嵌入模型把「按话题挑」跑一遍，确认向量质量真的能把同场景的词聚到一起。
+pgvector 单元遗留的欠账已结掉一半：真库已联调（Supabase，迁移、存词、`<=>` 检索、智谱 `embedding-2` 全部实测通过）。剩下的：① 数据量太小，HNSW 索引是否真被规划器用上还看不出来；② 语义质量（同场景的词是不是真能聚到一起）只用两个词验过，要存上一二十个不同场景的词再看。
 
 第 1 项的验收标准（写进 PR 描述）：工具调用次数与耗时能从 `/api/metrics` 看到；工具失败时用户仍能拿到一句可读回复；单测覆盖「不该调时不调」「工具报错回填」「超出轮数上限停下」。三条都已满足，对应 `agent.loop.spec.ts` 与 `tools.service.spec.ts`。
 
 第 3 项的验收标准：离线断言覆盖「执行、参数解析、未知工具、坏 JSON、缺参数、轮数用尽、生词本闭环」；真实跑批能给出「该调 / 不该调 / 参数」三类判据的通过率，并把失败项定位到具体用例。均已满足，对应 `eval/tool-pipeline.spec.ts` 与 `eval/tool-selection.tools-eval.ts`。
 
-第 2 项遗留的欠账没变：**真库联调仍欠**。拿到 `DATABASE_URL` 后跑一次 `npm run db:migrate`，再存一次、读一次、重复存一次，确认复合唯一键与排序符合预期。
+第 2 项遗留的欠账已结：`DATABASE_URL` 配的是 Supabase 云库（悉尼区），迁移与生词本读写都在真库上跑过一遍。
 
 第 1 项的验收标准（写进 PR 描述）：工具调用次数与耗时能从 `/api/metrics` 看到；工具失败时用户仍能拿到一句可读回复；单测覆盖「不该调时不调」「工具报错回填」「超出轮数上限停下」。三条都已满足，对应 `agent.loop.spec.ts` 与 `tools.service.spec.ts`。
 
@@ -190,7 +196,8 @@ pgvector 单元遗留两笔欠账：① 真库上跑一次建表 + 写入 + `<=>
 - 工具调用：`Invoke-WebRequest -Method Post -Uri http://localhost:3000/api/chat/stream -Body '{"text":"What does look mean?","language":"en"}'`，响应里出现 `event: tool` 且 `outcome: ok` 就说明通了；再问一句闲聊确认没有 `tool` 事件
 - 生词本：同一 `sessionId` 先发 `{"text":"Please save the word 'borrow' with the sentence 'Can I borrow your pen?'"}`，再发 `{"text":"What words have I saved?"}`，第二次应看到 `tool list_vocab outcome=ok` 且回答里只有 borrow；换个 `sessionId` 重发第二句，应变成 `outcome=miss`。存几条后打开页头书形图标，抽屉里能看到词、时间与出处
 - 语义复习：配好 `EMBEDDING_*` 后存两个不同场景的词（如 `latte` / `deadline`），再发 `{"text":"复习一下点咖啡的词","language":"en"}`，`event: tool` 里 `list_vocab` 应带上 `matchedBy: topic` 且先取到 `latte`；不配 `EMBEDDING_*` 时同一句话仍能工作，只是变成按时间倒序（`matchedBy: recent` + `topicNote`）
-- 数据库：`cd server && npm run db:generate`（无需连库）→ 配好 `DATABASE_URL` 后先在库里跑 `CREATE EXTENSION IF NOT EXISTS vector;`，再 `npm run db:migrate` 建表（生成的 SQL 不含扩展与 HNSW 索引，要手工补）→ `npm run db:studio` 直接看 `vocab_entries`。没配库时**预期**是内存存储，日志里会写明
+- 数据库：`cd server && npm run db:generate`（无需连库）→ 配好 `DATABASE_URL` 后 `npm run db:migrate`（迁移文件里已含 `CREATE EXTENSION IF NOT EXISTS vector` 与 HNSW 索引，不用手工补）→ `npm run db:studio` 直接看 `vocab_entries`。没配库时**预期**是内存存储，日志里会写明
+- 云库连接串（Supabase）：`postgresql://postgres.<ref>:<密码>@aws-1-<区域>.pooler.supabase.com:5432/postgres?sslmode=require&uselibpqcompat=true`。密码里的 `@`、`:` 要做百分号编码；用直连域名 `db.<ref>.supabase.co` 在只有 IPv4 的机器上会 `ENOTFOUND`
 - 提示词评测：`npm run eval`（真实调用，需 `server/.env` 配好密钥；详见 `server/eval/README.md`）
 - 工具选择评测：`npm test` 里的 `eval/tool-pipeline.spec.ts` 是免费的管路断言；`npm run eval:tools` 才是真实跑批（比 `npm run eval` 贵，每条至少两轮调用），报告写在 `server/eval/reports/*-tools.json`
 - 前端类型：`cd client && npm run typecheck`（必须带 `-b`；直接 `vue-tsc --noEmit` 因为 tsconfig 是 solution 风格，一个文件都不检查）

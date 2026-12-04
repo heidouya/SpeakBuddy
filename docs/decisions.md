@@ -14,6 +14,12 @@
 - **理由**：1024 是三家主流嵌入模型（百炼 text-embedding-v3、bge-m3、OpenAI text-embedding-3-small）的公共可用维度，换厂商不用改表；把向量化写成「失败也不影响主流程」，是因为它只服务「按话题复习」这一个说法，坏掉不该让「复习」整个不能用。
 - **代价**：换模型到 768 / 1536 维时要改 schema 并重跑迁移，已存的向量全部作废；维度不符的向量静默丢弃，只能从日志的 warn 里看出原因。
 
+## 云库连接走 Supavisor 池地址 + `uselibpqcompat=true`
+
+- **决定**：`DATABASE_URL` 用 `aws-1-<区域>.pooler.supabase.com:5432`（会话模式），并带 `sslmode=require&uselibpqcompat=true`；密码里的 `@` 等字符做百分号编码。
+- **理由**：Supabase 的直连域名只有 AAAA 记录，开发机没有公网 IPv6，只能走池地址；而 pg 8.16 起把 `sslmode=require` 当成 `verify-full`，对照 Supavisor 的自签证书链会直接 `TlsConnectionError`。`uselibpqcompat=true` 让 pg 回到 libpq 语义（加密但不校验证书），这也是 Supavisor 官方给的兼容开关。
+- **代价**：不再校验证书，等于信任「到那个域名的这条链没被换掉」；本地 Docker 库没有 TLS，这串参数留着也无害。
+
 ## 工具评测拆成「离线断言 + 真实跑批」两层
 
 - **决定**：`eval/tool-pipeline.spec.ts` 用脚本化假模型跑真注册表，进日常单测、不花钱；`npm run eval:tools` 单独一份配置跑真模型，不进 `npm test`，也不被 `npm run eval` 顺手带走（每条用例至少两轮调用，钱和时间都不是一个量级）。

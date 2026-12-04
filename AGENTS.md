@@ -97,7 +97,9 @@ cd server && npm run db:studio     # 浏览器里看表
 - **端口清理**：Windows 上 `taskkill` 可能报进程不存在但端口仍占用，用 `Get-NetTCPConnection -LocalPort 3000` 查 PID 再 `Stop-Process`
 - **Prisma 生成的客户端不在仓库里**：`server/src/generated/prisma` 已 gitignore，靠 `npm install` 的 `postinstall`（即 `prisma generate`）产出。拉下来构建报「找不到 `../../generated/prisma/client.js`」就是没生成，跑 `npm run db:generate`。generate 是纯本地操作，不需要连库
 - **Prisma 7 用驱动适配器**：`new PrismaClient({ adapter: new PrismaPg(url) })`，没有 `url` 的旧写法跑不起来；schema 里也没有 `url`，连接串来自 `prisma7.config.ts`（CLI）与 `ConfigService`（运行时）
-- **pgvector 列不进迁移**：`embedding Unsupported("vector(1024)")` 只声明类型，`prisma migrate` 生成的 SQL 不含 `CREATE EXTENSION IF NOT EXISTS vector;` 也不含 HNSW 索引。第一次接真库要先手工建扩展，再按 schema 注释里的语句补索引
+- **pgvector 列不进迁移**：`embedding Unsupported("vector(1024)")` 只声明类型，`prisma migrate` 不会生成 `CREATE EXTENSION`；仓库里的 `prisma/migrations/…_init_vocab/migration.sql` 已手工补在最前面，HNSW 索引在第二条手写迁移里。重建库时直接 `npm run db:migrate`，不用再手工补
+- **云库（Supabase）要用池地址**：直连域名 `db.<ref>.supabase.co` 只有 AAAA 记录，没有 IPv6 的机器会 `ENOTFOUND`。用 `aws-1-<区域>.pooler.supabase.com:5432`，且连接串要带 `?sslmode=require&uselibpqcompat=true`——pg 8.16 后 `sslmode=require` 等同 `verify-full`，不放这个开关会报 `self-signed certificate in certificate chain`（TlsConnectionError）。密码里的 `@` 要写成 `%40`
+- **`vocab_entries.id` 是 TEXT 不是 uuid 类型**：原始 SQL 里不要再写 `::uuid` 强转，`text = uuid` 没有对应运算符，会直接报错
 - **向量维度是硬的**：`EMBEDDING_DIMENSIONS` 与 `vector(1024)` 必须一致，否则写入直接失败。`EmbeddingService` 发现维度不符会返回 `null`（词条退化成按时间取），不会写脏数据；换模型要同时改 schema 并重跑迁移
 
 ## 不该进仓库的东西
