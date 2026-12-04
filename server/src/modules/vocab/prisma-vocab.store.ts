@@ -70,7 +70,7 @@ export class PrismaVocabStore implements VocabStore {
         await this.prisma.client.$executeRaw`
           UPDATE vocab_entries
           SET embedding = ${toVectorLiteral(input.embedding)}::vector
-          WHERE id = ${row.id}::uuid
+          WHERE id = ${row.id}
         `;
       } catch {
         // 库没装 pgvector（或维度与列定义不一致）时 update 会失败，不影响词条本身
