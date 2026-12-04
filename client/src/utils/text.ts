@@ -5,6 +5,15 @@ function escapeForClass(chars: string): string {
 }
 
 /**
+ * 句末标点后面那些「属于前一句」的收尾字符。
+ *
+ * 弯引号好认，麻烦的是直引号 `"` 和德语收尾的 `“`——它们和开引号同形，
+ * 但漏掉就会把 `Say "hi."` 切成 `Say "hi.` 和 `"` 两段，流式朗读时
+ * 那个只有引号的残片会让朗读白停几百毫秒。
+ */
+const SENTENCE_CLOSERS = '”’」』）)"“'
+
+/**
  * 把一段文本按句子切开，供 TTS 逐句朗读和字幕高亮共用。
  *
  * 标点集合按语种取：英文只认 . ! ?，中文和日文还要认 。！？，
@@ -18,9 +27,44 @@ export function splitSentences(text: string, language: LanguageCode = 'en'): str
   }
 
   const terminators = escapeForClass(findLanguage(language).terminators)
-  const pattern = new RegExp(`[^${terminators}]+[${terminators}]*[”’」』）)]*`, 'g')
+  const closers = escapeForClass(SENTENCE_CLOSERS)
+  const pattern = new RegExp(`[^${terminators}]+[${terminators}]*[${closers}]*`, 'g')
   const matches = normalized.match(pattern) ?? []
   return matches.map((sentence) => sentence.trim()).filter(Boolean)
+}
+
+/**
+ * 这段文本是不是已经念完了（末尾是句末标点，可以带收尾的引号、括号）。
+ *
+ * 流式朗读要靠它判断「手里的一截是整句还是半句」：
+ * 半句先留在缓冲里，等后面的字到了再念，不然会把话切成碎块。
+ */
+export function endsSentence(text: string, language: LanguageCode = 'en'): boolean {
+  const terminators = escapeForClass(findLanguage(language).terminators)
+  const closers = escapeForClass(SENTENCE_CLOSERS)
+  return new RegExp(`[${terminators}][${closers}]*$`).test(text.trim())
+}
+
+/**
+ * 从「还在增长的文本」里取出此刻能念的部分。
+ *
+ * 流式朗读的规则：整句立刻念，半句留到下一段。
+ * 返回的 `rest` 是还没说完的尾巴，下一次追加文本时把它接在前面。
+ */
+export function takeCompleteSentences(
+  text: string,
+  language: LanguageCode = 'en',
+): { ready: string[]; rest: string } {
+  const sentences = splitSentences(text, language)
+  if (sentences.length === 0) {
+    return { ready: [], rest: '' }
+  }
+
+  const last = sentences[sentences.length - 1]
+  if (endsSentence(last, language)) {
+    return { ready: sentences, rest: '' }
+  }
+  return { ready: sentences.slice(0, -1), rest: last }
 }
 
 /** 成对引号：中文圆引号、直角引号、英文弯引号、直引号、德语反引号。单引号不参与，会和 I'm / it's 混淆 */
