@@ -67,7 +67,10 @@ export class PrismaSessionStore implements SessionStore {
 
   async find(id: string): Promise<ChatSession | null> {
     const row = await this.prisma.client.session.findUnique({ where: { id } });
-    return row ? this.toSession(row, []) : null;
+    if (!row) {
+      return null;
+    }
+    return this.toSession(row, await this.loadTurns(id));
   }
 
   async appendTurn(id: string, role: TurnRole, content: string): Promise<ChatSession> {
@@ -154,11 +157,15 @@ export class PrismaSessionStore implements SessionStore {
         turns: [],
       };
     }
+    return this.toSession(row, await this.loadTurns(id));
+  }
+
+  private async loadTurns(id: string): Promise<ChatTurn[]> {
     const messages = await this.prisma.client.message.findMany({
       where: { sessionId: id },
       orderBy: { createdAt: 'asc' },
     });
-    return this.toSession(row, messages.map(toTurn));
+    return messages.map(toTurn);
   }
 
   private toSession(row: SessionRow, turns: ChatTurn[]): ChatSession {
