@@ -41,6 +41,8 @@ const PREFERRED_VOICE_HINTS: Record<string, string[]> = {
   ja: ['Google 日本語', 'Microsoft Nanami', 'Microsoft Keita', 'Kyoko', 'Otoya', 'O-ren'],
   zh: ['Google 普通话', 'Microsoft Xiaoxiao', 'Microsoft Yunxi', 'Tingting', 'Ting-Ting', 'Mei-Jia', 'Huihui'],
   ko: ['Google 한국의', 'Microsoft SunHi', 'Microsoft InJoon', 'Yuna', 'Sora', 'Heami'],
+  fr: ['Google français', 'Microsoft Denise', 'Microsoft Vivienne', 'Microsoft Henri', 'Thomas', 'Hortense'],
+  de: ['Google Deutsch', 'Microsoft Katja', 'Microsoft Conrad', 'Microsoft Amala', 'Anna', 'Markus'],
 }
 
 let cachedVoices: SpeechSynthesisVoice[] = []
