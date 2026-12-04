@@ -7,6 +7,7 @@ import LlmSetupCard from '@/components/LlmSetupCard.vue'
 import MaterialPanel from '@/components/MaterialPanel.vue'
 import MetricsDialog from '@/components/MetricsDialog.vue'
 import Recorder from '@/components/Recorder.vue'
+import VocabPanel from '@/components/VocabPanel.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import LanguageSelect from '@/components/layout/LanguageSelect.vue'
 import { useBackendHealth } from '@/composables/useBackendHealth'
@@ -45,6 +46,9 @@ const chatError = ref('')
 
 /** 运行指标弹窗：只在打开时拉数据，关闭即停 */
 const metricsOpen = ref(false)
+
+/** 生词本抽屉：打开时按当前会话 id 读一次，关掉就完 */
+const vocabOpen = ref(false)
 
 /** 后端连通状态：形象表情、提示位、录音按钮都读这一份 */
 const {
@@ -608,6 +612,27 @@ async function handleClearMaterial(): Promise<void> {
           </svg>
         </button>
         <button
+          class="vocab-toggle"
+          type="button"
+          title="查看生词本"
+          aria-label="查看生词本"
+          @click="vocabOpen = true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 4.8A2.8 2.8 0 0 1 7.8 2H19v18H7.8A2.8 2.8 0 0 1 5 17.2V4.8z" />
+            <path d="M5 17.2A2.8 2.8 0 0 1 7.8 20H19" />
+            <path d="M9 7h6" />
+          </svg>
+        </button>
+        <button
           class="metrics-toggle"
           type="button"
           title="查看运行指标"
@@ -746,6 +771,7 @@ async function handleClearMaterial(): Promise<void> {
     />
 
     <MetricsDialog :open="metricsOpen" @close="metricsOpen = false" />
+    <VocabPanel :open="vocabOpen" :session-id="sessionId" @close="vocabOpen = false" />
   </div>
 </template>
 
@@ -933,6 +959,29 @@ async function handleClearMaterial(): Promise<void> {
 }
 
 .sound-toggle svg {
+  width: 19px;
+  height: 19px;
+}
+
+.vocab-toggle {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.vocab-toggle:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-primary);
+}
+
+.vocab-toggle svg {
   width: 19px;
   height: 19px;
 }

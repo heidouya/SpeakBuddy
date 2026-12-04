@@ -20,6 +20,13 @@ export interface SaveVocabInput {
   source?: string | null;
 }
 
+/** GET /api/vocab 的返回：`storage` 让人一眼看出现在存在哪（重启会不会丢） */
+export interface VocabListResponse {
+  storage: 'postgres' | 'memory';
+  count: number;
+  entries: VocabRecord[];
+}
+
 /**
  * 生词本的存储抽象。
  *

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { MemoryVocabStore } from './memory-vocab.store.js';
 import { PrismaVocabStore } from './prisma-vocab.store.js';
 import { PrismaService } from './prisma.service.js';
+import { VocabController } from './vocab.controller.js';
 import { VOCAB_STORE } from './vocab.tokens.js';
 import type { VocabStore } from './vocab.types.js';
 
@@ -13,6 +14,7 @@ import type { VocabStore } from './vocab.types.js';
  * 它只调用 save / list；换存储、加缓存都在这一层解决。
  */
 @Module({
+  controllers: [VocabController],
   providers: [
     PrismaService,
     {
