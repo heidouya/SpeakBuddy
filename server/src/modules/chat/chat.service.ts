@@ -23,6 +23,7 @@ export class ChatService {
 
     const messages = buildChatMessages({
       material: session.material,
+      language: dto.language,
       history: session.turns,
       userText: dto.text,
     });

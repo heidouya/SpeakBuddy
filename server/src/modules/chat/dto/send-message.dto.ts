@@ -1,4 +1,5 @@
-import { IsOptional, IsString, Length } from 'class-validator';
+import { IsIn, IsOptional, IsString, Length } from 'class-validator';
+import { SUPPORTED_LANGUAGES, type LanguageCode } from '../chat.prompt.js';
 
 /** POST /api/chat/message 的请求体 */
 export class SendMessageDto {
@@ -12,4 +13,9 @@ export class SendMessageDto {
   @IsString({ message: 'text 必须是字符串' })
   @Length(1, 2000, { message: '单次发言请控制在 1～2000 字符以内' })
   text!: string;
+
+  /** 本次练习的目标语种，不传按英语处理 */
+  @IsOptional()
+  @IsIn(SUPPORTED_LANGUAGES, { message: '暂不支持该语种' })
+  language?: LanguageCode;
 }
