@@ -1,0 +1,47 @@
+/**
+ * 极简 HTTP 封装。
+ * 现阶段只做三件事：统一前缀、统一 JSON、统一错误。
+ * 后续换成 axios 或加拦截器时，只需要改这一个文件。
+ */
+
+const API_PREFIX = '/api'
+
+export class ApiError extends Error {
+  /** HTTP 状态码，网络错误时为 0 */
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  body?: unknown
+  signal?: AbortSignal
+}
+
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, signal } = options
+
+  let response: Response
+  try {
+    response = await fetch(`${API_PREFIX}${path}`, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    })
+  } catch (error) {
+    // fetch 只有网络层失败才会 reject，业务错误都在 response.ok 里判断
+    throw new ApiError(error instanceof Error ? error.message : '网络请求失败', 0)
+  }
+
+  if (!response.ok) {
+    throw new ApiError(`请求失败（${response.status}）`, response.status)
+  }
+
+  return (await response.json()) as T
+}

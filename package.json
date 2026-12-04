@@ -1,0 +1,14 @@
+{
+  "name": "speakbuddy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "网页版英语口语陪练（Vue3 + NestJS）",
+  "scripts": {
+    "dev:client": "npm --prefix client run dev",
+    "dev:server": "npm --prefix server run start:dev",
+    "build:client": "npm --prefix client run build",
+    "build:server": "npm --prefix server run build",
+    "build": "npm run build:client && npm run build:server",
+    "test:server": "npm --prefix server run test"
+  }
+}

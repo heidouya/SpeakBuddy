@@ -1,0 +1,11 @@
+# 统一换行符，避免 Windows / macOS 协作时整文件变更
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
