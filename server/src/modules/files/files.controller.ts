@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
+import { RateLimit } from '../rate-limit/rate-limit.decorator.js';
 import { UploadFileDto } from './dto/upload-file.dto.js';
 import { MAX_FILE_SIZE, type UploadMaterialResult } from './files.types.js';
 import { FilesService } from './files.service.js';
@@ -19,6 +20,7 @@ export class FilesController {
   constructor(private readonly filesService: FilesService) {}
 
   @Post('upload')
+  @RateLimit()
   @UseInterceptors(
     FileInterceptor('file', {
       // 不落盘：解析完就丢，简单版不需要临时文件管理

@@ -90,4 +90,17 @@ describe('MetricsService', () => {
 
     expect(metrics.snapshot().total).toBe(0);
   });
+
+  it('限流拦截单独计数，不混进调用总数和错误码', () => {
+    const metrics = new MetricsService();
+    metrics.record(trace());
+    metrics.noteRateLimited();
+    metrics.noteRateLimited();
+
+    const snapshot = metrics.snapshot();
+
+    expect(snapshot.rateLimited).toBe(2);
+    expect(snapshot.total).toBe(1);
+    expect(snapshot.byCode).toEqual({});
+  });
 });

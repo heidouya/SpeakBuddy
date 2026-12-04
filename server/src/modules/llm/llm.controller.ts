@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Inject, Post } from '@nestjs/common';
+import { RateLimit } from '../rate-limit/rate-limit.decorator.js';
 import { VerifyKeyDto } from './dto/verify-key.dto.js';
 import { LLM_PROVIDER } from './llm.tokens.js';
 import { LLM_PROVIDER_IDS, LLM_PROVIDERS } from './llm.providers.js';
@@ -27,6 +28,7 @@ export class LlmController {
 
   /** 「测试连接」：拿访客的密钥实际调一次，成功才让前端保存 */
   @Post('verify')
+  @RateLimit()
   verify(@Body() dto: VerifyKeyDto): Promise<LlmVerifyResult> {
     return this.llm.verify({ provider: dto.provider, apiKey: dto.apiKey });
   }

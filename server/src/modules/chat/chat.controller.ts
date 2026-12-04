@@ -1,5 +1,6 @@
 import { Body, Controller, Headers, HttpException, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { RateLimit } from '../rate-limit/rate-limit.decorator.js';
 import { ChatService, type SendMessageResult } from './chat.service.js';
 import { SendMessageDto } from './dto/send-message.dto.js';
 import { TranslateDto } from './dto/translate.dto.js';
@@ -30,6 +31,7 @@ export class ChatController {
   constructor(private readonly chatService: ChatService) {}
 
   @Post('message')
+  @RateLimit()
   send(
     @Body() dto: SendMessageDto,
     @Headers(LLM_KEY_HEADER) rawKey?: string,
@@ -45,6 +47,7 @@ export class ChatController {
    * 不用在每条消息里再判断一次类型。
    */
   @Post('stream')
+  @RateLimit()
   async stream(
     @Body() dto: SendMessageDto,
     @Res() res: Response,
@@ -98,6 +101,7 @@ export class ChatController {
   }
 
   @Post('translate')
+  @RateLimit()
   translate(
     @Body() dto: TranslateDto,
     @Headers(LLM_KEY_HEADER) rawKey?: string,

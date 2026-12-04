@@ -23,6 +23,8 @@ const RECENT_SIZE = 20;
 export class MetricsService {
   private readonly startedAt = Date.now();
   private traces: LlmCallTrace[] = [];
+  /** 被限流拦掉的请求数，单独计数：它没有发起模型调用，不该混进 byCode */
+  private rateLimited = 0;
 
   record(trace: LlmCallTrace): void {
     this.traces.push(trace);
@@ -31,9 +33,15 @@ export class MetricsService {
     }
   }
 
+  /** 限流守卫每次拦截都调一次 */
+  noteRateLimited(): void {
+    this.rateLimited += 1;
+  }
+
   /** 清空统计，测试与「重置」按钮用 */
   reset(): void {
     this.traces = [];
+    this.rateLimited = 0;
   }
 
   snapshot(): LlmMetricsSnapshot {
@@ -65,11 +73,13 @@ export class MetricsService {
       byOutcome,
       byCode,
       byProvider,
+      /** 走到第二家及以后的请求数，以及它占总数的比例 */
       fallback: {
         count: fallbackCount,
         // 保留三位小数就够了，百分比展示交给前端
         rate: total === 0 ? 0 : Math.round((fallbackCount / total) * 1000) / 1000,
       },
+      rateLimited: this.rateLimited,
       latency: {
         firstToken: summarize(traces.map((trace) => trace.firstTokenMs)),
         total: summarize(traces.map((trace) => trace.totalMs)),

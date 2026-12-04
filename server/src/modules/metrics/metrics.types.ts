@@ -52,6 +52,8 @@ export interface LlmMetricsSnapshot {
   byProvider: Partial<Record<LlmProviderId, number>>;
   /** 走到第二家及以后的请求数，以及它占总数的比例 */
   fallback: { count: number; rate: number };
+  /** 被按 IP 限流拦下的请求数；这些请求没有发起模型调用，不算进 total */
+  rateLimited: number;
   latency: {
     firstToken: LlmLatencySummary;
     total: LlmLatencySummary;
