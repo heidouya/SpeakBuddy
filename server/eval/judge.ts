@@ -110,8 +110,12 @@ function nextDepth(char: string, depth: number): number {
 }
 
 /**
- * 从 index 往后看，下一个非空白字符是否是「新句开头」。
- * 小写拉丁字母开头视为同一句继续（英语的句中引用），其余都当作新句。
+ * 从 index 往后看，下一个非空白字符是否开启了一个新句子。
+ *
+ * 只有「大写字母 / 中日韩字符 / 开引号 / 结尾」才算新句开头。
+ * 小写字母、逗号、破折号都说明这句话还在继续——
+ * `…"Could I get a latte, please?" — just swap in anything` 里那个问号是例句，
+ * 不是句末，放过去会把一句话算成两句，还会凭空多出一个「追问」。
  */
 function startsNewSentence(chars: string[], index: number): boolean {
   for (let cursor = index + 1; cursor < chars.length; cursor += 1) {
@@ -119,7 +123,11 @@ function startsNewSentence(chars: string[], index: number): boolean {
     if (/\s/.test(char)) {
       continue;
     }
-    return !/[a-zà-öø-ÿ]/.test(char);
+    return (
+      /[A-ZÀ-ÖØ-Þ]/.test(char) ||
+      /[\u3000-\u9fff\uac00-\ud7af]/.test(char) ||
+      QUOTE_CHARS.includes(char)
+    );
   }
   return true;
 }

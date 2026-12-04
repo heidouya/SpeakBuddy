@@ -33,6 +33,15 @@ describe('splitSentences', () => {
   it('引号内标点不算句末', () => {
     expect(splitSentences('Just say "Could I get a latte, please?" and you are done.')).toHaveLength(1);
   });
+
+  it('引号后接破折号或逗号仍是一句', () => {
+    expect(
+      splitSentences('The key phrase is "Could I get a latte, please?" — just swap it in.'),
+    ).toHaveLength(1);
+    expect(
+      splitSentences('The key one is "Could I get a latte?", and you can swap in any drink.'),
+    ).toHaveLength(1);
+  });
 });
 
 describe('language', () => {
