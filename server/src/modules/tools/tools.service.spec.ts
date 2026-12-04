@@ -1,6 +1,9 @@
 import type { LlmToolCall } from '../llm/llm.types.js';
 import { MetricsService } from '../metrics/metrics.service.js';
+import { MemoryVocabStore } from '../vocab/memory-vocab.store.js';
+import { ListVocabTool } from './list-vocab.tool.js';
 import { LookupWordTool } from './lookup-word.tool.js';
+import { SaveVocabTool } from './save-vocab.tool.js';
 import { ToolsService } from './tools.service.js';
 import type { AgentTool, ToolContext } from './tools.types.js';
 
@@ -9,11 +12,18 @@ const context: ToolContext = { language: 'en', sessionId: 's-1' };
 function create(extraTools: AgentTool[] = []): {
   service: ToolsService;
   metrics: MetricsService;
+  store: MemoryVocabStore;
 } {
   const metrics = new MetricsService();
-  const service = new ToolsService(new LookupWordTool(), metrics);
+  const store = new MemoryVocabStore();
+  const service = new ToolsService(
+    new LookupWordTool(),
+    new SaveVocabTool(store),
+    new ListVocabTool(store),
+    metrics,
+  );
 
-  // 测试里需要注入一个会抛错的工具，走反射把它塞进注册表（生产代码里只有 LookupWordTool）
+  // 测试里需要注入一个会抛错的工具，走反射把它塞进注册表（生产代码里没有这类工具）
   for (const tool of extraTools) {
     (service as unknown as { registry: Map<string, AgentTool> }).registry.set(
       tool.definition.function.name,
@@ -27,7 +37,7 @@ function create(extraTools: AgentTool[] = []): {
     ];
   }
 
-  return { service, metrics };
+  return { service, metrics, store };
 }
 
 function call(name: string, args: unknown, id = 'call_1'): LlmToolCall {

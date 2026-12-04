@@ -35,3 +35,6 @@ Thumbs.db
 
 # 评测跑批产物：包含模型原文与时间戳，属于一次性观测数据
 server/eval/reports/
+
+# Prisma 生成的客户端：npm install（postinstall）或 npm run db:generate 产出，不进仓库
+server/src/generated/

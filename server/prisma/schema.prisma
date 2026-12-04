@@ -1,0 +1,29 @@
+// SpeakBuddy 的持久化 schema。
+// 跑 `npx prisma generate` 生成客户端到 src/generated/prisma（已 gitignore），
+// 连真库时跑 `npx prisma migrate dev` 建表；本地没配 DATABASE_URL 时服务端退回内存存储。
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// 生词本：一个会话里存过哪些词，以及当时是在哪句话里遇到的。
+/// `sentence` 是必填的——没有出处的词条复习时没有语境，等于没用。
+model VocabEntry {
+  id        String   @id @default(uuid())
+  sessionId String   @map("session_id")
+  word      String
+  language  String
+  sentence  String
+  source    String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // 同一个会话里同一个词只存一条：模型重复说「记一下 look」不该堆出十条
+  @@unique([sessionId, word, language], map: "vocab_entry_session_word_key")
+  @@index([sessionId, createdAt], map: "vocab_entry_session_created_idx")
+  @@map("vocab_entries")
+}

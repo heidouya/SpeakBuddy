@@ -18,12 +18,12 @@ export class SessionService {
   /** 空闲多久自动清理，简单版够用，避免内存只增不减 */
   private static readonly IDLE_TTL_MS = 2 * 60 * 60 * 1000;
 
-  create(): ChatSession {
+  create(id?: string): ChatSession {
     this.pruneExpired();
 
     const now = Date.now();
     const session: ChatSession = {
-      id: randomUUID(),
+      id: id ?? randomUUID(),
       createdAt: now,
       updatedAt: now,
       material: null,
@@ -33,13 +33,20 @@ export class SessionService {
     return session;
   }
 
-  /** 有 id 就复用，没有或已过期就新建，调用方不需要判断会话是否存在 */
+  /**
+   * 有 id 就复用；没有就新建。
+   *
+   * 有 id 但服务端不认识（进程重启过、或者客户端从 localStorage 恢复了上次的 id），
+   * 就按这个 id 建一个空会话——id 是生词本的归属，换了 id 等于换个人。
+   * 历史仍然会丢（内存版），但生词本在数据库里，还能接着用。
+   */
   getOrCreate(id?: string): ChatSession {
     if (id) {
       const existing = this.sessions.get(id);
       if (existing) {
         return existing;
       }
+      return this.create(id);
     }
     return this.create();
   }

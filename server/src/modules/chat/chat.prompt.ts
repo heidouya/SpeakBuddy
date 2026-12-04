@@ -99,6 +99,10 @@ function buildPrompt(profile: LanguageProfile, toolsEnabled = false): string {
     rules.push(
       `If the learner asks what a specific word or phrase means or how it is used, call the lookup_word tool with that word before answering, then answer from its result in your own words. Say nothing before the tool returns. Never mention tools, function names or raw JSON, and if the tool says the word was not found, answer from your own knowledge instead.`,
     );
+    // 出处句子必须原样带上，模型自己改写的那句复习时对不上语境
+    rules.push(
+      `If the learner asks you to remember a word (save it, "记一下", "存起来"), call save_vocab with the word and the exact sentence it came from, then confirm in one short sentence. If the learner asks to review or asks what is on their list, call list_vocab first and pick at most two words to practise, never invent saved words.`,
+    );
   }
 
   if (profile.addressing) {

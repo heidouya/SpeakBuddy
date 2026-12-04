@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { MetricsService } from '../metrics/metrics.service.js';
 import type { ToolCallOutcome } from '../metrics/metrics.types.js';
 import type { LlmToolCall, LlmToolDefinition } from '../llm/llm.types.js';
+import { ListVocabTool } from './list-vocab.tool.js';
 import { LookupWordTool } from './lookup-word.tool.js';
+import { SaveVocabTool } from './save-vocab.tool.js';
 import type { AgentTool, ToolContext, ToolExecution } from './tools.types.js';
 
 /**
@@ -19,9 +21,11 @@ export class ToolsService {
 
   constructor(
     lookupWord: LookupWordTool,
+    saveVocab: SaveVocabTool,
+    listVocab: ListVocabTool,
     private readonly metrics: MetricsService,
   ) {
-    for (const tool of [lookupWord]) {
+    for (const tool of [lookupWord, saveVocab, listVocab]) {
       this.registry.set(tool.definition.function.name, tool);
     }
     this.definitions = [...this.registry.values()].map((tool) => tool.definition);

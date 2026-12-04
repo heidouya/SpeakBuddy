@@ -21,9 +21,11 @@ describe('SessionService', () => {
     expect(service.size).toBe(1);
   });
 
-  it('传入不存在的 id 时自动新建，避免前端拿着过期 id 报错', () => {
-    const session = service.getOrCreate('not-exist');
-    expect(session.id).not.toBe('not-exist');
+  it('传入服务端不认识的 id 时按这个 id 建一个空会话', () => {
+    // 刷新页面后客户端会带着上次的 id 回来；按它建会话，生词本才找得回来
+    const session = service.getOrCreate('client-kept-id');
+    expect(session.id).toBe('client-kept-id');
+    expect(session.turns).toEqual([]);
     expect(service.size).toBe(1);
   });
 

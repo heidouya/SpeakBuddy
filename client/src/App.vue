@@ -15,6 +15,7 @@ import type { AsrResult } from '@/services/asr.service'
 import { streamMessage } from '@/services/chat.service'
 import { clearMaterial, uploadMaterial } from '@/services/file.service'
 import { ApiError } from '@/services/http'
+import { readSessionId, saveSessionId } from '@/services/session.store'
 import { translateReply } from '@/services/translate.service'
 import { ttsProvider, type TtsHandlers, type TtsStream } from '@/services/tts.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
@@ -31,8 +32,14 @@ const recording = ref(false)
 const pending = ref(false)
 /** 已经收到第一段文字，正在往上贴字；此时不再显示「正在思考」气泡 */
 const streaming = ref(false)
-/** 会话 id，首次对话或首次上传材料时由后端创建后回填 */
-const sessionId = ref<string>()
+/** 会话 id，首次对话或首次上传材料时由后端创建后回填；上次的 id 从 localStorage 恢复 */
+const sessionId = ref<string | undefined>(readSessionId())
+/** 生词本按会话存，id 变了要立刻落盘，刷新后还找得回来 */
+watch(sessionId, (id) => {
+  if (id) {
+    saveSessionId(id)
+  }
+})
 /** 接口错误提示，展示在输入区下方 */
 const chatError = ref('')
 
