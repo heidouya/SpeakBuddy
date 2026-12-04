@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import type { ChatMessage } from '@/types/chat'
+import { splitSentences } from '@/utils/text'
 
 /**
  * 对话字幕区。
- * 只做渲染 + 自动滚到底，不处理任何业务逻辑，方便后续接入模型回复与 TTS 状态。
+ * 只做渲染 + 自动滚到底；播放中的消息按句高亮，与 TTS 进度联动。
  */
 const props = withDefaults(
   defineProps<{
@@ -13,8 +14,12 @@ const props = withDefaults(
     interim?: string
     /** 已发出请求、还在等模型回复 */
     pending?: boolean
+    /** 正在朗读的消息 id，为空表示没有在播放 */
+    speakingId?: string
+    /** 当前朗读到第几句（从 0 开始） */
+    speakingSentence?: number
   }>(),
-  { interim: '', pending: false },
+  { interim: '', pending: false, speakingId: undefined, speakingSentence: 0 },
 )
 
 const scroller = ref<HTMLElement | null>(null)
@@ -27,7 +32,7 @@ async function scrollToBottom(): Promise<void> {
   }
 }
 
-watch(() => [props.messages.length, props.interim, props.pending], scrollToBottom, {
+watch(() => [props.messages.length, props.interim, props.pending, props.speakingId], scrollToBottom, {
   immediate: true,
 })
 </script>
@@ -45,7 +50,18 @@ watch(() => [props.messages.length, props.interim, props.pending], scrollToBotto
       :class="`bubble--${message.role}`"
     >
       <span class="role">{{ message.role === 'user' ? '你' : 'Buddy' }}</span>
-      <p class="text">{{ message.text }}</p>
+      <!-- 正在朗读的回复按句高亮，读完的句子恢复常色 -->
+      <p v-if="speakingId === message.id" class="text text--speaking">
+        <span
+          v-for="(sentence, index) in splitSentences(message.text)"
+          :key="index"
+          class="sentence"
+          :class="{ 'sentence--active': index === speakingSentence }"
+        >
+          {{ sentence }}{{ ' ' }}
+        </span>
+      </p>
+      <p v-else class="text">{{ message.text }}</p>
     </div>
 
     <div v-if="interim" class="bubble bubble--user bubble--interim">
@@ -122,6 +138,17 @@ watch(() => [props.messages.length, props.interim, props.pending], scrollToBotto
 .text {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.sentence {
+  transition: color 0.2s ease, opacity 0.2s ease;
+  opacity: 0.55;
+}
+
+.sentence--active {
+  opacity: 1;
+  color: var(--color-primary);
+  font-weight: 600;
 }
 
 @keyframes breathe {

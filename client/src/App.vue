@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import Avatar from '@/components/Avatar.vue'
 import ChatHistory from '@/components/ChatHistory.vue'
 import Recorder from '@/components/Recorder.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import type { AsrResult } from '@/services/asr.service'
 import { sendMessage } from '@/services/chat.service'
+import { ttsProvider } from '@/services/tts.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
 import { createMessage, type ChatMessage } from '@/types/chat'
 
@@ -20,10 +21,19 @@ const sessionId = ref<string>()
 /** 接口错误提示，展示在输入区下方 */
 const chatError = ref('')
 
-/** 形象状态：优先反映「在思考」，其次「在听」，都没有就待机 */
+/** 是否自动朗读回复，用户可随时关掉 */
+const autoSpeak = ref(true)
+const speaking = ref(false)
+const speakingMessageId = ref<string>()
+const speakingSentence = ref(0)
+
+/** 形象状态优先级：思考 > 说话 > 听话 > 待机 */
 const avatarStatus = computed<AvatarStatus>(() => {
   if (pending.value) {
     return 'thinking'
+  }
+  if (speaking.value) {
+    return 'speaking'
   }
   return recording.value ? 'listening' : 'idle'
 })
@@ -62,13 +72,59 @@ async function requestReply(text: string): Promise<void> {
   try {
     const response = await sendMessage({ sessionId: sessionId.value, text })
     sessionId.value = response.sessionId
-    messages.value.push(createMessage('assistant', response.reply))
+
+    const reply = createMessage('assistant', response.reply)
+    messages.value.push(reply)
+    speak(reply)
   } catch (error) {
     chatError.value = error instanceof Error ? error.message : '网络异常，请稍后再试'
   } finally {
     pending.value = false
   }
 }
+
+function speak(message: ChatMessage): void {
+  if (!autoSpeak.value) {
+    return
+  }
+
+  speakingMessageId.value = message.id
+  speakingSentence.value = 0
+
+  ttsProvider.speak(message.text, {
+    onStart: () => {
+      speaking.value = true
+    },
+    onSentence: (index) => {
+      speakingSentence.value = index
+    },
+    onEnd: () => {
+      speaking.value = false
+      speakingMessageId.value = undefined
+    },
+    onError: (message) => {
+      speaking.value = false
+      speakingMessageId.value = undefined
+      chatError.value = message
+    },
+  })
+}
+
+function stopSpeaking(): void {
+  ttsProvider.stop()
+  speaking.value = false
+  speakingMessageId.value = undefined
+}
+
+function toggleAutoSpeak(): void {
+  autoSpeak.value = !autoSpeak.value
+  if (!autoSpeak.value) {
+    stopSpeaking()
+  }
+}
+
+// 离开页面时一定要停掉，否则语音会继续念
+onBeforeUnmount(stopSpeaking)
 </script>
 
 <template>
@@ -84,19 +140,35 @@ async function requestReply(text: string): Promise<void> {
         </div>
 
         <div class="chat-area">
-          <ChatHistory :messages="messages" :interim="interimText" :pending="pending" />
+          <ChatHistory
+            :messages="messages"
+            :interim="interimText"
+            :pending="pending"
+            :speaking-id="speakingMessageId"
+            :speaking-sentence="speakingSentence"
+          />
         </div>
 
         <div class="control-bar">
-          <Recorder
-            :disabled="pending"
-            @start="handleStart"
-            @result="handleResult"
-            @end="handleEnd"
-            @error="handleEnd"
-          />
+          <div class="control-actions">
+            <Recorder
+              :disabled="pending || speaking"
+              @start="handleStart"
+              @result="handleResult"
+              @end="handleEnd"
+              @error="handleEnd"
+            />
+            <button
+              class="speak-toggle"
+              type="button"
+              :class="{ 'is-off': !autoSpeak }"
+              @click="toggleAutoSpeak"
+            >
+              {{ autoSpeak ? '自动朗读：开' : '自动朗读：关' }}
+            </button>
+          </div>
           <p v-if="chatError" class="control-hint control-hint--error">{{ chatError }}</p>
-          <p v-else class="control-hint">语音回复在模块 5 接入，当前只有文字回复</p>
+          <p v-else-if="speaking" class="control-hint">正在朗读，读完就能继续说话</p>
         </div>
       </section>
 
@@ -186,6 +258,35 @@ async function requestReply(text: string): Promise<void> {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+}
+
+.control-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.speak-toggle {
+  border: 1px solid var(--color-border);
+  background: transparent;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.speak-toggle:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.speak-toggle.is-off {
+  color: #b6bccd;
+  border-style: dashed;
 }
 
 .control-hint {
