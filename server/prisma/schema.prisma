@@ -46,6 +46,10 @@ model Session {
   materialText       String?   @map("material_text")
   materialUploadedAt DateTime? @map("material_uploaded_at")
 
+  /// 早期对话的滚动摘要：超出最近窗口的旧消息合并成一段事实要点，
+  /// 是喂给模型的派生缓存；旧消息本身仍留在 messages 表里备查。
+  summary            String?
+
   messages Message[]
 
   @@map("sessions")
