@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { LLM_PROVIDER } from '../llm/llm.module.js';
+import { LLM_PROVIDER } from '../llm/llm.tokens.js';
 import type { LlmCredentials, LlmProvider } from '../llm/llm.types.js';
 import { SessionService } from '../session/session.service.js';
 import type { ChatSession } from '../session/session.types.js';

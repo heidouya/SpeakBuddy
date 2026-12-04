@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Inject, Post } from '@nestjs/common';
 import { VerifyKeyDto } from './dto/verify-key.dto.js';
-import { LLM_PROVIDER } from './llm.module.js';
+import { LLM_PROVIDER } from './llm.tokens.js';
 import { LLM_PROVIDER_IDS, LLM_PROVIDERS } from './llm.providers.js';
 import type { LlmConfigResponse, LlmProvider, LlmVerifyResult } from './llm.types.js';
 
