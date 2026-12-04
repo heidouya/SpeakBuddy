@@ -58,10 +58,10 @@ export class ChatService {
     dto: SendMessageDto,
     credentials?: LlmCredentials,
   ): Promise<SendMessageResult> {
-    const session = this.sessions.getOrCreate(dto.sessionId);
+    const session = await this.sessions.getOrCreate(dto.sessionId);
 
     const messages = buildChatMessages({
-      material: session.material,
+      material: session.material.text,
       language: dto.language,
       history: session.turns,
       userText: dto.text,
@@ -70,8 +70,8 @@ export class ChatService {
     // 先请求模型，成功后再写入历史：调用失败不会污染上下文
     const reply = await this.llm.chat(messages, undefined, credentials);
 
-    this.sessions.appendTurn(session.id, 'user', dto.text);
-    this.sessions.appendTurn(session.id, 'assistant', reply);
+    await this.sessions.appendTurn(session.id, 'user', dto.text);
+    await this.sessions.appendTurn(session.id, 'assistant', reply);
 
     return { sessionId: session.id, reply };
   }
@@ -90,12 +90,12 @@ export class ChatService {
     credentials?: LlmCredentials,
     signal?: AbortSignal,
   ): AsyncGenerator<ChatStreamChunk> {
-    const session = this.sessions.getOrCreate(dto.sessionId);
+    const session = await this.sessions.getOrCreate(dto.sessionId);
     const language = dto.language ?? 'en';
     const tools = this.tools.getDefinitions();
 
     const messages = buildChatMessages({
-      material: session.material,
+      material: session.material.text,
       language,
       history: session.turns,
       userText: dto.text,
@@ -138,8 +138,8 @@ export class ChatService {
       });
     }
 
-    this.sessions.appendTurn(session.id, 'user', dto.text);
-    this.sessions.appendTurn(session.id, 'assistant', trimmed);
+    await this.sessions.appendTurn(session.id, 'user', dto.text);
+    await this.sessions.appendTurn(session.id, 'assistant', trimmed);
 
     yield { type: 'done', reply: trimmed };
   }
@@ -155,7 +155,7 @@ export class ChatService {
   }
 
   /** 供后续「重新开始练习」使用，当前前端还没调用 */
-  resetSession(id: string): ChatSession {
+  resetSession(id: string): Promise<ChatSession> {
     return this.sessions.resetTurns(id);
   }
 }

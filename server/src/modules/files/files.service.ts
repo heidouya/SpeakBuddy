@@ -9,6 +9,7 @@ import {
   MAX_MATERIAL_CHARS,
   SUPPORTED_EXTENSIONS,
   type DocumentParser,
+  type MaterialResponse,
   type ParsedMaterial,
   type SupportedExtension,
   type UploadMaterialResult,
@@ -24,6 +25,7 @@ export class FilesService {
 
   /**
    * 解析上传的文件并挂到会话上，返回可直接展示的材料信息。
+   * 库里只存解析后的正文与文件名 / 类型，原始二进制不落表。
    */
   async upload(
     file: Express.Multer.File | undefined,
@@ -34,17 +36,39 @@ export class FilesService {
     }
 
     const parsed = await this.parse(file);
-    const session = this.sessions.getOrCreate(sessionId);
-    this.sessions.setMaterial(session.id, parsed.text);
+    const session = await this.sessions.getOrCreate(sessionId);
+    await this.sessions.setMaterial(session.id, {
+      name: parsed.fileName,
+      kind: extname(file.originalname).toLowerCase(),
+      text: parsed.text,
+      uploadedAt: Date.now(),
+    });
 
     return { ...parsed, sessionId: session.id };
   }
 
   /** 清空材料，对话历史保留 */
-  clear(sessionId: string): { sessionId: string } {
-    const session = this.sessions.getOrCreate(sessionId);
-    this.sessions.setMaterial(session.id, null);
+  async clear(sessionId: string): Promise<{ sessionId: string }> {
+    const session = await this.sessions.getOrCreate(sessionId);
+    await this.sessions.setMaterial(session.id, null);
     return { sessionId: session.id };
+  }
+
+  /** 读回会话挂着的材料；会话不存在或材料已清空时返回 null */
+  async getMaterial(sessionId: string): Promise<MaterialResponse> {
+    const session = await this.sessions.find(sessionId);
+    if (!session || !session.material.text) {
+      return { sessionId, material: null };
+    }
+    return {
+      sessionId,
+      material: {
+        fileName: session.material.name ?? '',
+        kind: session.material.kind ?? '',
+        text: session.material.text,
+        uploadedAt: session.material.uploadedAt ?? 0,
+      },
+    };
   }
 
   async parse(file: Express.Multer.File): Promise<ParsedMaterial> {

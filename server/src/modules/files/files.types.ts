@@ -31,3 +31,16 @@ export interface UploadMaterialResult extends ParsedMaterial {
   /** 材料所属会话，前端要拿它继续对话 */
   sessionId: string;
 }
+
+/** GET /api/files/material/:sessionId 读回的材料视图；没材料时为 null */
+export interface MaterialView {
+  fileName: string;
+  kind: string;
+  text: string;
+  uploadedAt: number;
+}
+
+export interface MaterialResponse {
+  sessionId: string;
+  material: MaterialView | null;
+}

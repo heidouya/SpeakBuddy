@@ -1,6 +1,7 @@
 import { BadRequestException, UnprocessableEntityException } from '@nestjs/common';
-import { FilesService } from './files.service.js';
+import { MemorySessionStore } from '../session/memory-session.store.js';
 import { SessionService } from '../session/session.service.js';
+import { FilesService } from './files.service.js';
 import { MAX_MATERIAL_CHARS } from './files.types.js';
 
 function buildFile(name: string, content: Buffer | string): Express.Multer.File {
@@ -24,7 +25,7 @@ describe('FilesService', () => {
   let service: FilesService;
 
   beforeEach(() => {
-    sessions = new SessionService();
+    sessions = new SessionService(new MemorySessionStore());
     service = new FilesService(sessions);
   });
 
@@ -37,15 +38,18 @@ describe('FilesService', () => {
     // 连续空行被压缩成一个空行
     expect(result.text).not.toContain('\n\n\n');
 
-    const session = sessions.find(result.sessionId);
-    expect(session?.material).toBe(result.text);
+    const session = await sessions.find(result.sessionId);
+    expect(session?.material.text).toBe(result.text);
+    expect(session?.material.name).toBe('lesson.txt');
+    expect(session?.material.kind).toBe('.txt');
   });
 
   it('传入已有 sessionId 时复用会话', async () => {
-    const existing = sessions.create();
+    const existing = await sessions.create();
     const result = await service.upload(buildFile('a.txt', 'text'), existing.id);
     expect(result.sessionId).toBe(existing.id);
-    expect(sessions.size).toBe(1);
+    const session = await sessions.find(existing.id);
+    expect(session?.material.text).toBe('text');
   });
 
   it('不支持的扩展名直接拒绝', async () => {
@@ -75,12 +79,24 @@ describe('FilesService', () => {
 
   it('清空材料后会话历史仍在', async () => {
     const uploaded = await service.upload(buildFile('a.txt', 'material'));
-    sessions.appendTurn(uploaded.sessionId, 'user', 'Hi');
+    await sessions.appendTurn(uploaded.sessionId, 'user', 'Hi');
 
-    const cleared = service.clear(uploaded.sessionId);
+    const cleared = await service.clear(uploaded.sessionId);
 
-    const session = sessions.find(cleared.sessionId);
-    expect(session?.material).toBeNull();
+    const session = await sessions.find(cleared.sessionId);
+    expect(session?.material.text).toBeNull();
     expect(session?.turns.length).toBe(1);
+  });
+
+  it('getMaterial 读回材料，清空后返回 null', async () => {
+    const uploaded = await service.upload(buildFile('a.txt', 'material'));
+    const view = await service.getMaterial(uploaded.sessionId);
+
+    expect(view.material?.fileName).toBe('a.txt');
+    expect(view.material?.text).toBe('material');
+
+    await service.clear(uploaded.sessionId);
+    const cleared = await service.getMaterial(uploaded.sessionId);
+    expect(cleared.material).toBeNull();
   });
 });

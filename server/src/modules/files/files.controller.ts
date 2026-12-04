@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   Param,
   Post,
   UploadedFile,
@@ -11,7 +12,11 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { RateLimit } from '../rate-limit/rate-limit.decorator.js';
 import { UploadFileDto } from './dto/upload-file.dto.js';
-import { MAX_FILE_SIZE, type UploadMaterialResult } from './files.types.js';
+import {
+  MAX_FILE_SIZE,
+  type MaterialResponse,
+  type UploadMaterialResult,
+} from './files.types.js';
 import { FilesService } from './files.service.js';
 
 /** 实际路径：/api/files/... */
@@ -35,8 +40,13 @@ export class FilesController {
     return this.filesService.upload(file, dto.sessionId);
   }
 
+  @Get('material/:sessionId')
+  getMaterial(@Param('sessionId') sessionId: string): Promise<MaterialResponse> {
+    return this.filesService.getMaterial(sessionId);
+  }
+
   @Delete('material/:sessionId')
-  clear(@Param('sessionId') sessionId: string): { sessionId: string } {
+  clear(@Param('sessionId') sessionId: string): Promise<{ sessionId: string }> {
     return this.filesService.clear(sessionId);
   }
 }
