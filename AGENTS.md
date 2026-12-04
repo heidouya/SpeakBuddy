@@ -68,7 +68,7 @@ cd server && npx vitest run
 
 1. `client/src/types/language.ts` 加一条：显示名、`asrLang`、`ttsLang`、`terminators`、示例句、`released`
 2. `client/src/services/tts.service.ts` 的 `PREFERRED_VOICE_HINTS` 加该语种常见音色名
-3. `server/src/modules/chat/chat.prompt.ts` 的 `SUPPORTED_LANGUAGES` 与 `PROFILES` 加该语种档案（纠错重点、口语风格、纠错标签）
+3. `server/src/modules/chat/chat.prompt.ts` 的 `SUPPORTED_LANGUAGES` 与 `PROFILES` 加该语种档案（纠错重点、口语风格、纠错标签；人称有特殊要求的再填 `addressing` 与 `closingReminder`）
 4. `released: false` 先用 `?lang=xx` 验证识别、断句、朗读、字幕，确认后再置 `true`
 
 ## 已知坑

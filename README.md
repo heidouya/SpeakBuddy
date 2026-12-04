@@ -86,7 +86,7 @@ copy .env.example .env     # macOS / Linux 用 cp
 语种配置集中在两处，加语言时只改这两处：
 
 - 前端 `client/src/types/language.ts`：显示名、ASR 语言、TTS 语言、句末标点、示例句子、是否对外开放
-- 后端 `server/src/modules/chat/chat.prompt.ts`：`SUPPORTED_LANGUAGES` 与各语种的提示词档案（纠错重点、口语风格）
+- 后端 `server/src/modules/chat/chat.prompt.ts`：`SUPPORTED_LANGUAGES` 与各语种的提示词档案（纠错重点、口语风格；人称有特殊要求的语种再填 `addressing` 与 `closingReminder`）
 
 配套逻辑都从配置读，不再写死语言：
 
