@@ -15,7 +15,7 @@ import { streamMessage } from '@/services/chat.service'
 import { clearMaterial, uploadMaterial } from '@/services/file.service'
 import { ApiError } from '@/services/http'
 import { translateReply } from '@/services/translate.service'
-import { ttsProvider } from '@/services/tts.service'
+import { ttsProvider, type TtsHandlers, type TtsStream } from '@/services/tts.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
 import { createMessage, type ChatMessage } from '@/types/chat'
 import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
@@ -124,16 +124,18 @@ const speaking = ref(false)
 const speakingMessageId = ref<string>()
 const speakingSentence = ref(0)
 
-/** 形象状态优先级：掉线 > 思考 > 说话 > 听话 > 待机 */
+/** 形象状态优先级：掉线 > 说话 > 思考 > 听话 > 待机。
+ * 流式期间「思考」和「说话」会同时为真，说话优先——模型还在吐字时已经在出声了，
+ * 这时候还挂着思考脸，人会以为卡住了。 */
 const avatarStatus = computed<AvatarStatus>(() => {
   if (backendState.value === 'offline') {
     return 'offline'
   }
-  if (pending.value) {
-    return 'thinking'
-  }
   if (speaking.value) {
     return 'speaking'
+  }
+  if (pending.value) {
+    return 'thinking'
   }
   return recording.value ? 'listening' : 'idle'
 })
@@ -255,10 +257,45 @@ function handleLlmCleared(): void {
   showSetupNotice('已清除本机保存的密钥')
 }
 
+/**
+ * 朗读一条消息时统一挂的回调：自动朗读与手动重播共用，
+ * 区别只在文本是「边收边喂」还是「一次性给定」。
+ */
+function speechHandlers(): TtsHandlers {
+  return {
+    onStart: () => {
+      speaking.value = true
+    },
+    onSentence: (index) => {
+      speakingSentence.value = index
+    },
+    onEnd: () => {
+      speaking.value = false
+      speakingMessageId.value = undefined
+    },
+    onError: (message) => {
+      speaking.value = false
+      speakingMessageId.value = undefined
+      chatError.value = message
+    },
+  }
+}
+
+/** 正在边收边念的那一段；重播或打断时先停掉它 */
+let liveSpeech: TtsStream | null = null
+
+function stopSpeaking(): void {
+  liveSpeech = null
+  ttsProvider.stop()
+  speaking.value = false
+  speakingMessageId.value = undefined
+}
+
 async function requestReply(text: string): Promise<void> {
   pending.value = true
   streaming.value = false
   chatError.value = ''
+  stopSpeaking()
 
   // 用 ref 而不是普通变量：回复是在流式回调里建出来的，
   // 普通 let 变量在 await 之后会被 TS 判成永远是 null
@@ -280,9 +317,17 @@ async function requestReply(text: string): Promise<void> {
           if (!replyMessage.value) {
             replyMessage.value = createMessage('assistant', delta, language.value)
             messages.value.push(replyMessage.value)
-            return
+            // 第一段字一到就开始念：开口时间取决于第一句什么时候成型，
+            // 不用等整段回复到齐
+            if (autoSpeak.value) {
+              speakingMessageId.value = replyMessage.value.id
+              speakingSentence.value = 0
+              liveSpeech = ttsProvider.startStream(speechHandlers(), { language: language.value })
+            }
+          } else {
+            replyMessage.value.text += delta
           }
-          replyMessage.value.text += delta
+          liveSpeech?.append(delta)
         },
       },
     )
@@ -291,7 +336,8 @@ async function requestReply(text: string): Promise<void> {
     if (message) {
       // 以服务端给的完整文本为准：它去掉了首尾空白，也是写进会话历史的那份
       message.text = result.reply
-      speak(message)
+      liveSpeech?.end()
+      liveSpeech = null
     }
 
     console.debug(
@@ -300,6 +346,7 @@ async function requestReply(text: string): Promise<void> {
   } catch (error) {
     // 收了一半就断的回复不进上下文，界面上也一并撤掉：
     // 让「看得见的助手消息」始终等于「服务端记下的那条」，下一轮才不会被幽灵消息带偏
+    stopSpeaking()
     const message = replyMessage.value
     if (message) {
       messages.value = messages.value.filter((item) => item.id !== message.id)
@@ -311,39 +358,13 @@ async function requestReply(text: string): Promise<void> {
   }
 }
 
-/** 真正发起朗读；回放也走这里，不受自动朗读开关约束 */
+/** 朗读一条已经在手上的完整回复；手动重播也走这里，不受自动朗读开关约束 */
 function play(message: ChatMessage): void {
+  stopSpeaking()
   speakingMessageId.value = message.id
   speakingSentence.value = 0
 
-  ttsProvider.speak(
-    message.text,
-    {
-      onStart: () => {
-        speaking.value = true
-      },
-      onSentence: (index) => {
-        speakingSentence.value = index
-      },
-      onEnd: () => {
-        speaking.value = false
-        speakingMessageId.value = undefined
-      },
-      onError: (message) => {
-        speaking.value = false
-        speakingMessageId.value = undefined
-        chatError.value = message
-      },
-    },
-    { language: language.value },
-  )
-}
-
-function speak(message: ChatMessage): void {
-  if (!autoSpeak.value) {
-    return
-  }
-  play(message)
+  ttsProvider.speak(message.text, speechHandlers(), { language: language.value })
 }
 
 /** 手动重播某条回复：即使自动朗读关了也要能再听一遍 */
@@ -368,12 +389,6 @@ async function requestTranslation(message: ChatMessage): Promise<void> {
   } finally {
     message.translating = false
   }
-}
-
-function stopSpeaking(): void {
-  ttsProvider.stop()
-  speaking.value = false
-  speakingMessageId.value = undefined
 }
 
 function toggleAutoSpeak(): void {
