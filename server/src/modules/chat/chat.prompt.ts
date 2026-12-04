@@ -6,9 +6,9 @@ const MATERIAL_MAX_CHARS = 4000;
 export const CONTEXT_TURNS = 12;
 
 /** 当前支持的口语语种，新增语言时只改这里和下面的 PROFILE */
-export type LanguageCode = 'en' | 'ja' | 'zh';
+export type LanguageCode = 'en' | 'ja' | 'zh' | 'ko';
 
-export const SUPPORTED_LANGUAGES: LanguageCode[] = ['en', 'ja', 'zh'];
+export const SUPPORTED_LANGUAGES: LanguageCode[] = ['en', 'ja', 'zh', 'ko'];
 
 interface LanguageProfile {
   /** 目标语言的英文名，用于告诉模型用哪种语言回复 */
@@ -42,6 +42,13 @@ const PROFILES: Record<LanguageCode, LanguageProfile> = {
     correctionFocus:
       'Only point out clearly unnatural wording, wrong measure words or mixed-up word order. Do not nitpick colloquial but acceptable speech.',
     speakingFocus: 'Speak like a patient native speaker, short sentences, common words.',
+  },
+  ko: {
+    target: 'Korean',
+    tipLabel: '힌트:',
+    correctionFocus:
+      'Watch particles, verb endings and speech-level consistency (해요체 vs 합니다체). Do not mix politeness levels inside one sentence without a reason.',
+    speakingFocus: 'Use 해요체 by default, the way a friendly tutor talks to an adult learner.',
   },
 };
 
