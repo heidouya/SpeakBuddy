@@ -56,6 +56,16 @@ export const LANGUAGES: LanguageOption[] = [
     example: '你好，我想练习在咖啡店点单。',
     released: false,
   },
+  {
+    code: 'ko',
+    label: '韩语',
+    nativeName: '한국어',
+    asrLang: 'ko-KR',
+    ttsLang: 'ko-KR',
+    terminators: '.!?…',
+    example: '안녕하세요, 카페에서 주문하는 연습을 하고 싶어요.',
+    released: false,
+  },
 ]
 
 export const DEFAULT_LANGUAGE: LanguageCode = 'en'
