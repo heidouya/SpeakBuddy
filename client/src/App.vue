@@ -1,14 +1,39 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import Avatar from '@/components/Avatar.vue'
+import ChatHistory from '@/components/ChatHistory.vue'
+import Recorder from '@/components/Recorder.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
+import type { AsrResult } from '@/services/asr.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
+import { createMessage, type ChatMessage } from '@/types/chat'
 
-/**
- * 形象状态由对话流程驱动，模块 3 接入录音后会随录音/播放切换。
- * 现在固定 idle，先把组件契约跑通。
- */
-const avatarStatus = ref<AvatarStatus>('idle')
+const messages = ref<ChatMessage[]>([])
+/** 实时识别中、尚未定稿的文本 */
+const interimText = ref('')
+const recording = ref(false)
+
+/** 形象状态：目前只有「听」和「待机」，接模型后补 thinking / speaking */
+const avatarStatus = computed<AvatarStatus>(() => (recording.value ? 'listening' : 'idle'))
+
+function handleStart(): void {
+  recording.value = true
+  interimText.value = ''
+}
+
+function handleResult(result: AsrResult): void {
+  if (result.isFinal) {
+    messages.value.push(createMessage('user', result.transcript))
+    interimText.value = ''
+    return
+  }
+  interimText.value = result.transcript
+}
+
+function handleEnd(): void {
+  recording.value = false
+  interimText.value = ''
+}
 </script>
 
 <template>
@@ -16,22 +41,25 @@ const avatarStatus = ref<AvatarStatus>('idle')
     <AppHeader />
 
     <main class="workspace">
-      <!-- 主舞台：形象 + 字幕 + 操作区 -->
+      <!-- 主舞台：形象 + 字幕 + 录音 -->
       <section class="stage">
         <div class="avatar-area">
           <Avatar :status="avatarStatus" />
           <p class="avatar-caption">{{ AVATAR_STATUS_TEXT[avatarStatus] }}</p>
         </div>
 
-        <!-- TODO 模块 5：对话字幕列表（ChatHistory / ChatMessage 组件） -->
         <div class="chat-area">
-          <p class="placeholder-text">对话字幕会显示在这里</p>
+          <ChatHistory :messages="messages" :interim="interimText" />
         </div>
 
-        <!-- TODO 模块 3：录音按钮（Recorder 组件） -->
         <div class="control-bar">
-          <button class="record-button" type="button" disabled>开始对话</button>
-          <span class="control-hint">录音功能在下一个模块接入</span>
+          <Recorder
+            @start="handleStart"
+            @result="handleResult"
+            @end="handleEnd"
+            @error="handleEnd"
+          />
+          <p class="control-hint">回复功能在模块 4 接入，当前只验证识别链路</p>
         </div>
       </section>
 
@@ -95,7 +123,7 @@ const avatarStatus = ref<AvatarStatus>('idle')
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  padding-top: 8px;
+  padding-top: 4px;
 }
 
 .avatar-caption {
@@ -105,50 +133,27 @@ const avatarStatus = ref<AvatarStatus>('idle')
 
 .chat-area {
   flex: 1;
-  min-height: 180px;
-  border: 1px dashed var(--color-border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: #fbfcff;
-  display: grid;
-  place-items: center;
-  padding: 16px;
+  padding: 14px;
+  display: flex;
+}
+
+.chat-area > * {
+  width: 100%;
 }
 
 .control-bar {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-}
-
-.record-button {
-  min-width: 160px;
-  padding: 12px 28px;
-  border: none;
-  border-radius: 999px;
-  background: var(--color-primary);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
-  box-shadow: 0 8px 20px rgba(79, 110, 247, 0.28);
-}
-
-.record-button:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 12px 24px rgba(79, 110, 247, 0.34);
-}
-
-.record-button:disabled {
-  background: #c9d2f4;
-  box-shadow: none;
-  cursor: not-allowed;
+  gap: 6px;
 }
 
 .control-hint {
   font-size: 12px;
-  color: var(--color-text-muted);
+  color: #a2a8ba;
 }
 
 .material {

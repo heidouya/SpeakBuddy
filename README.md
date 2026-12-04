@@ -52,10 +52,16 @@ npm run dev                # http://localhost:5173
 
 - [x] 模块 1：工程骨架 + 前后端连通（`GET /api/health`）
 - [x] 模块 2：虚拟形象组件（`components/Avatar.vue`）+ 主页面布局
-- [ ] 模块 3：录音组件 + 浏览器 ASR 识别
+- [x] 模块 3：录音组件（`components/Recorder.vue`）+ 浏览器 ASR 识别（`services/asr.service.ts`）
 - [ ] 模块 4：会话存储 + LLM 代理对话
 - [ ] 模块 5：TTS 播放 + 字幕联动
 - [ ] 模块 6：文件上传 + 后端解析（txt / pdf / docx）
+
+## 浏览器要求
+
+语音识别用浏览器原生 Web Speech API，**推荐 Edge**（走微软语音服务，国内可用）。
+Chrome 的识别服务依赖 Google 服务器，国内网络下可能一直停留在「正在听你说」或报 `network` 错误。
+录音需要麦克风权限，localhost 属于安全上下文，可以直接申请。
 
 ## Git 规范
 
