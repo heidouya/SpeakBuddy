@@ -78,7 +78,8 @@
 - 判分器修了一处误杀：句子以引号里的例句收尾（`Try saying this: "Could I get a latte, please?"`）会被当成一次追问，现在先把成对引号段剔掉再判；改完用旧报告回放复核，提示词批次分数不变（98%）
 - 生词本界面：页头书形图标打开右侧抽屉，列出本会话存过的词（词、语种标签、保存时间、出处句子、出处备注）。`GET /api/vocab?sessionId=…&limit=…` 是只读接口，缺 id 返回 400 `vocab_session_required`、非法 id 返回 400 `vocab_session_invalid`（只允许字母数字与 `-_.`，上限 120 字），`limit` 默认 50、上限 200；内存存储时抽屉里挂一条黄色告警「后端一重启，这些词就没了」
 - pgvector 语义复习：`save_vocab` 保存时顺带把「词 + 出处句」嵌成向量写进 `embedding` 列；`list_vocab` 新增 `topic` 参数，传了就按 `<=>` 余弦距离排序取词，回填里带 `matchedBy: 'topic' | 'recent'`。没传 `topic`、没配向量服务、词条没嵌过、检索 SQL 报错，一律退回按时间取，并附一句 `topicNote` 说明
-- 向量服务是可插拔的 OpenAI 兼容 `/embeddings` 客户端（`EmbeddingService`）：`EMBEDDING_BASE_URL` / `_API_KEY` / `_MODEL` / `_DIMENSIONS`（默认 1024）/ `_TIMEOUT_MS`（默认 8000）。缺配置、超时、HTTP 失败、返回空向量、维度与 `vector(1024)` 不符，全部返回 `null` 并打 warn，**从不抛错**
+- 向量服务是可插拔的 OpenAI 兼容 `/embeddings` 客户端（`EmbeddingService`）：`EMBEDDING_BASE_URL` / `_API_KEY` / `_MODEL` / `_DIMENSIONS`（默认 1024）/ `_SEND_DIMENSIONS`（默认 0）/ `_TIMEOUT_MS`（默认 8000）。缺配置、超时、HTTP 失败、返回空向量、维度与 `vector(1024)` 不符，全部返回 `null` 并打 warn，**从不抛错**
+- 维度截断是按需开启的：`EMBEDDING_SEND_DIMENSIONS=1` 才会在请求体里带 `dimensions`（智谱 `embedding-3`、OpenAI `text-embedding-3-*` 需要它才能输出 1024 维）；天然定维的模型（智谱 `embedding-2`、硅基流动 `bge-m3`）保持 0，避免上游把多余参数当非法字段直接 400
 - 语义检索的内存实现用余弦相似度排序，Postgres 实现走 `$queryRaw` 的 `ORDER BY embedding <=> $1::vector`，两者都跳过没有向量的词条
 - 实测（本地假向量服务 + 编译产物直接调工具）：存 `latte`（出处「咖啡店点单」）与 `deadline`（出处「项目会议」）后，`topic: "点咖啡"` 返回 `matchedBy: "topic"` 且 `latte` 排第一；不带 topic 返回 `matchedBy: "recent"` 且按保存时间倒序。假服务没起来时自动退回 `recent` + `topicNote`，没有任何异常抛出
 
@@ -132,7 +133,7 @@
 - pgvector 那条路同样**从未对真库跑过**：本机没有 Postgres、没有 pgvector。`PrismaVocabStore` 的两条原始 SQL（`UPDATE … ::vector` 写入、`<=>` 排序）只有单测以外的假存储验证，第一次接真库要手动补 `CREATE EXTENSION IF NOT EXISTS vector;`（Prisma 生成的迁移不会带），并确认 `id::uuid` 转换与 `LIMIT $n` 绑定在真实驱动下成立
 - 语义复习没做 HNSW 索引：HNSW 要单独一条 `CREATE INDEX … USING hnsw (embedding vector_cosine_ops)`，写进迁移的注释里但没执行；词条量小的时候顺序扫描足够，上千条再补
 - 向量是「词 + 出处句」一起嵌的，不是只嵌词：出处换了向量就重算。好处是能按场景召回，代价是同一个词换个例句就可能换个邻居
-- 嵌入模型没有指定厂商，实现只走 OpenAI 兼容协议；换成维度 768 / 1536 的模型要同时改 schema 与 `EMBEDDING_DIMENSIONS` 并重跑迁移，已存向量全部作废
+- 嵌入模型没有指定厂商，实现只走 OpenAI 兼容协议；换到 768 / 1536 维的模型要同时改 schema 与 `EMBEDDING_DIMENSIONS` 并重跑迁移，已存向量全部作废。DeepSeek 没有 `/embeddings` 接口，它的 key 用在这里无效
 - 向量化在 `save_vocab` 里同步进行，有 8 秒超时：向量服务慢会让「存词」这一步变慢（但失败只是词条没向量，词还是存进去了）
 - 「按话题挑」只按向量距离取前 N 条，没有相似度阈值：生词本里一条都不相干时也会把最不相干的那几条端上来，模型看得出现在是 `matchedBy: 'topic'` 但看不出「其实都不太相关」
 - 会话 id 是客户端自己带上来、服务端照单全收的，没有鉴权：知道别人的 id 就能读别人的生词本。生词本只放练习词汇这种低价值数据，等有了登录再换成用户 id

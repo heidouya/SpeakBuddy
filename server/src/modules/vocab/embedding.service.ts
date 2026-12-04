@@ -22,6 +22,7 @@ export class EmbeddingService {
   private readonly apiKey: string;
   private readonly model: string;
   private readonly dimensions: number;
+  private readonly sendDimensions: boolean;
   private readonly timeoutMs: number;
 
   constructor(config: ConfigService) {
@@ -29,10 +30,13 @@ export class EmbeddingService {
     this.apiKey = (config.get<string>('EMBEDDING_API_KEY') ?? '').trim();
     this.model = (config.get<string>('EMBEDDING_MODEL') ?? '').trim();
     this.dimensions = Number(config.get<string>('EMBEDDING_DIMENSIONS') ?? DEFAULT_EMBEDDING_DIMENSIONS);
+    this.sendDimensions = isOn(config.get<string>('EMBEDDING_SEND_DIMENSIONS'));
     this.timeoutMs = Number(config.get<string>('EMBEDDING_TIMEOUT_MS') ?? 8000);
 
     if (this.available) {
-      this.logger.log(`向量检索已启用：${this.model}（${this.dimensions} 维）`);
+      this.logger.log(
+        `向量检索已启用：${this.model}（${this.dimensions} 维${this.sendDimensions ? '，请求里指定维度' : ''}）`,
+      );
     }
   }
 
@@ -61,7 +65,12 @@ export class EmbeddingService {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.apiKey}`,
         },
-        body: JSON.stringify({ model: this.model, input }),
+        body: JSON.stringify({
+          model: this.model,
+          input,
+          // 只有模型本身支持截断维度时才发：bge-m3 这类天然定维的模型收到这参数可能直接 400
+          ...(this.sendDimensions ? { dimensions: this.dimensions } : {}),
+        }),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
 
@@ -93,4 +102,10 @@ export class EmbeddingService {
       return null;
     }
   }
+}
+
+/** 环境变量里的开关：接受 1 / true / yes，其余一律当关闭 */
+function isOn(raw: string | undefined): boolean {
+  const value = (raw ?? '').trim().toLowerCase();
+  return value === '1' || value === 'true' || value === 'yes';
 }

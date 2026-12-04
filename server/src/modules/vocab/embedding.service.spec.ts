@@ -75,6 +75,32 @@ describe('EmbeddingService', () => {
     await expect(service(FULL).embed('coffee')).resolves.toBeNull();
   });
 
+  it('默认不发 dimensions：天然定维的模型（bge-m3）收到这参数可能直接 400', async () => {
+    let calledBody = '';
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      calledBody = String(init.body);
+      return new Response(JSON.stringify({ data: [{ embedding: [0.1, 0.2, 0.3] }] }), {
+        status: 200,
+      });
+    }) as typeof fetch;
+
+    await service(FULL).embed('coffee');
+    expect(JSON.parse(calledBody)).not.toHaveProperty('dimensions');
+  });
+
+  it('打开 EMBEDDING_SEND_DIMENSIONS 才在请求里指定维度（智谱 embedding-3 / OpenAI 这类可截断的模型）', async () => {
+    let calledBody = '';
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      calledBody = String(init.body);
+      return new Response(JSON.stringify({ data: [{ embedding: [0.1, 0.2, 0.3] }] }), {
+        status: 200,
+      });
+    }) as typeof fetch;
+
+    await service({ ...FULL, EMBEDDING_SEND_DIMENSIONS: 'true' }).embed('coffee');
+    expect(JSON.parse(calledBody)).toMatchObject({ dimensions: 3 });
+  });
+
   it('空文本不发起请求', async () => {
     let calls = 0;
     globalThis.fetch = (async () => {
