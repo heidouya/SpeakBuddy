@@ -5,7 +5,7 @@
  * 组件和 service 里不要再出现写死的语言字符串。
  */
 
-export type LanguageCode = 'en' | 'ja' | 'zh'
+export type LanguageCode = 'en' | 'ja' | 'zh' | 'ko' | 'fr' | 'de'
 
 export interface LanguageOption {
   code: LanguageCode
