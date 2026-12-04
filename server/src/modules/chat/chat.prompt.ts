@@ -1,3 +1,8 @@
+import {
+  DETECTED_LANGUAGE_PROMPT_LABEL,
+  detectTextLanguage,
+  type DetectedLanguage,
+} from '../../common/language-detect.js';
 import type { LlmMessage } from '../llm/llm.types.js';
 
 /** 材料太长会挤占上下文并推高费用，最小版先截断 */
@@ -83,6 +88,46 @@ function resolveProfile(language: LanguageCode): LanguageProfile {
 }
 
 /**
+ * 材料语种是否与练习语种不同。
+ * 拉丁字母材料无法区分英法德，只在「拉丁 vs 中日韩」这种跨文字体系时才判定为不同，
+ * 避免把英文材料配英语练习误判成不一致。
+ */
+export function isMaterialLanguageDifferent(
+  materialLanguage: DetectedLanguage,
+  language: LanguageCode,
+): boolean {
+  if (materialLanguage === 'unknown') {
+    return false;
+  }
+  if (materialLanguage === 'latin') {
+    return language === 'zh' || language === 'ja' || language === 'ko';
+  }
+  return materialLanguage !== language;
+}
+
+function buildMaterialSection(material: string, language: LanguageCode): string {
+  const trimmed = material.trim();
+  const clipped =
+    trimmed.length > MATERIAL_MAX_CHARS ? `${trimmed.slice(0, MATERIAL_MAX_CHARS)}\n...(truncated)` : trimmed;
+
+  const detected = detectTextLanguage(clipped);
+  const label = DETECTED_LANGUAGE_PROMPT_LABEL[detected];
+  const target = resolveProfile(language).target;
+
+  const intro = `Learning material uploaded by the learner (written in ${label}; use its topic and vocabulary, do not read it out loud):`;
+
+  const crossLanguageRule = isMaterialLanguageDifferent(detected, language)
+    ? `
+The material is in ${label}, which is not the practice language. Keep every reply in ${target}: reuse the material's scenario, key points and vocabulary, but express them in ${target}. If the learner asks how to say a phrase from the material, give the ${target} version first, then briefly mention the original wording.`
+    : '';
+
+  return `${intro}
+"""
+${clipped}
+"""${crossLanguageRule}`;
+}
+
+/**
  * 组装 system 提示词。
  * 材料为空时退化成自由闲聊，这也对应产品要求「没有上传材料时自由闲聊」。
  */
@@ -93,16 +138,9 @@ export function buildSystemPrompt(material: string | null, language: LanguageCod
     return base;
   }
 
-  const trimmed = material.trim();
-  const clipped =
-    trimmed.length > MATERIAL_MAX_CHARS ? `${trimmed.slice(0, MATERIAL_MAX_CHARS)}\n...(truncated)` : trimmed;
-
   return `${base}
 
-Learning material uploaded by the learner (use its topic and vocabulary, do not read it out loud):
-"""
-${clipped}
-"""`;
+${buildMaterialSection(material, language)}`;
 }
 
 /** 组装完整请求：system + 最近若干轮历史 + 本轮用户输入 */

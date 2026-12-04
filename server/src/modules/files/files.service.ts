@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import { extname } from 'node:path';
+import { detectTextLanguage } from '../../common/language-detect.js';
 import { SessionService } from '../session/session.service.js';
 import { DocxParser } from './parsers/docx.parser.js';
 import { PdfParser } from './parsers/pdf.parser.js';
@@ -85,6 +86,7 @@ export class FilesService {
       text: clipped,
       charCount: clipped.length,
       truncated,
+      language: detectTextLanguage(clipped),
     };
   }
 }

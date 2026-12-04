@@ -1,3 +1,5 @@
+import type { DetectedLanguage } from '../../common/language-detect.js';
+
 /** 允许上传的扩展名 */
 export const SUPPORTED_EXTENSIONS = ['.txt', '.pdf', '.docx'] as const;
 export type SupportedExtension = (typeof SUPPORTED_EXTENSIONS)[number];
@@ -21,6 +23,8 @@ export interface ParsedMaterial {
   charCount: number;
   /** 是否因为超长被截断 */
   truncated: boolean;
+  /** 识别出的材料语种，用于判断与练习语种是否一致 */
+  language: DetectedLanguage;
 }
 
 export interface UploadMaterialResult extends ParsedMaterial {
