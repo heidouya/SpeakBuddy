@@ -121,7 +121,7 @@ onBeforeUnmount(() => {
 })
 
 /** 切厂商：先把当前输入收进草稿，再换上目标厂商自己的内容 */
-function selectProvider(next: LlmProviderId): void {
+async function selectProvider(next: LlmProviderId, event?: MouseEvent): Promise<void> {
   if (next === provider.value || testing.value) {
     return
   }
@@ -138,6 +138,13 @@ function selectProvider(next: LlmProviderId): void {
   successTone.value = 'ok'
   confirmClear.value = false
   reveal.value = false
+
+  // 鼠标点选之后把焦点交回密钥框：换完厂商多半就是要粘贴新 Key，
+  // 焦点留在厂商按钮上的话，直接 ⌘V 什么也不会发生。键盘操作不走这条，免得打断 Tab。
+  if (event && event.detail > 0 && !apiKey.value) {
+    await nextTick()
+    keyInput.value?.focus()
+  }
 }
 
 async function submit(): Promise<void> {
@@ -269,7 +276,7 @@ function onOverlayClick(event: MouseEvent): void {
                   role="radio"
                   :aria-checked="provider === item.id"
                   :disabled="testing"
-                  @click="selectProvider(item.id)"
+                  @click="selectProvider(item.id, $event)"
                 >
                   <span class="radio" aria-hidden="true" />
                   <span class="provider-main">
