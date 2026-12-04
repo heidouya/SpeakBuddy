@@ -74,7 +74,7 @@ export const LANGUAGES: LanguageOption[] = [
     ttsLang: 'fr-FR',
     terminators: '.!?…',
     example: "Bonjour, je voudrais m'entraîner à commander un café.",
-    released: false,
+    released: true,
   },
   {
     code: 'de',
@@ -84,7 +84,7 @@ export const LANGUAGES: LanguageOption[] = [
     ttsLang: 'de-DE',
     terminators: '.!?…',
     example: 'Hallo, ich möchte üben, einen Kaffee zu bestellen.',
-    released: false,
+    released: true,
   },
 ]
 
