@@ -19,6 +19,7 @@
   --color-primary-soft: #f0f4ff;
   --color-primary-disabled: #c9d2f4;
   --color-primary-grad-from: #8aa0ff;
+  --color-primary-grad-to: #4f6ef7;
   --color-on-primary: #ffffff;
 
   --color-success: #12b76a;
@@ -67,6 +68,7 @@
   --color-primary-soft: #232b3f;
   --color-primary-disabled: #3c4668;
   --color-primary-grad-from: #7d95ff;
+  --color-primary-grad-to: #4a63dd;
   --color-on-primary: #ffffff;
 
   --color-success: #35c98a;
