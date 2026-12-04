@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { LLM_PROVIDER } from '../llm/llm.module.js';
-import type { LlmProvider } from '../llm/llm.types.js';
+import type { LlmCredentials, LlmProvider } from '../llm/llm.types.js';
 import { SessionService } from '../session/session.service.js';
 import type { ChatSession } from '../session/session.types.js';
 import { buildChatMessages } from './chat.prompt.js';
@@ -20,7 +20,10 @@ export class ChatService {
     @Inject(LLM_PROVIDER) private readonly llm: LlmProvider,
   ) {}
 
-  async sendMessage(dto: SendMessageDto): Promise<SendMessageResult> {
+  async sendMessage(
+    dto: SendMessageDto,
+    credentials?: LlmCredentials,
+  ): Promise<SendMessageResult> {
     const session = this.sessions.getOrCreate(dto.sessionId);
 
     const messages = buildChatMessages({
@@ -31,7 +34,7 @@ export class ChatService {
     });
 
     // 先请求模型，成功后再写入历史：调用失败不会污染上下文
-    const reply = await this.llm.chat(messages);
+    const reply = await this.llm.chat(messages, undefined, credentials);
 
     this.sessions.appendTurn(session.id, 'user', dto.text);
     this.sessions.appendTurn(session.id, 'assistant', reply);
@@ -40,9 +43,12 @@ export class ChatService {
   }
 
   /** 直译一条 Buddy 回复成中文；不写会话历史，失败也不影响对话上下文 */
-  async translateReply(dto: TranslateDto): Promise<{ translation: string }> {
+  async translateReply(
+    dto: TranslateDto,
+    credentials?: LlmCredentials,
+  ): Promise<{ translation: string }> {
     const messages = buildTranslateMessages(dto.text, dto.language);
-    const translation = await this.llm.chat(messages, { temperature: 0.2 });
+    const translation = await this.llm.chat(messages, { temperature: 0.2 }, credentials);
     return { translation };
   }
 
