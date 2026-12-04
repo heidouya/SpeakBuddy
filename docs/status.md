@@ -1,6 +1,6 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `f5786eb`
+> 最后更新：2026-12-05，对应提交 `3f1d8fc`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
 > 落后太多时 `npm run check:docs` 会提示。
 
@@ -86,6 +86,11 @@
 - 真库实测：存 `latte` / `deadline` 各返回 `storedIn: "postgres"`、`semantic: true`；重复存 `latte` 只更新出处不新增；查库确认两行 `vector_dims(embedding) = 1024`；`list_vocab` 带 `topic: "点咖啡"` 返回 `matchedBy: "topic"` 且 `latte` 在前。整条链路（存词 + 两次查询 + 一次嵌入调用）3.9 秒
 - 连接延迟：首次查询 2.0 秒（含 TLS 握手），热查询 188–245 ms；`list_vocab` 带 topic 的工具耗时 330–509 ms（含一次智谱 embedding 调用，模型 `embedding-2`，1024 维）
 - `GET /api/vocab?sessionId=…` 从真库读回两条，`storage: "postgres"`；后端启动日志依次出现「向量检索已启用：embedding-2（1024 维）」「生词本存储：Postgres」「Postgres 已连接」
+- 会话与材料落库：`sessions` / `messages` 两张表，材料挂在会话行上（一个会话一份，不拆表）；只存解析后的正文与文件名 / 类型 / 上传时间，原始 PDF/docx 二进制不落库。`SessionStore` 接口 + 内存 / Prisma 两个实现，没配 `DATABASE_URL` 退回内存，对外行为一致
+- 历史截断留在服务层：单会话 40 条上限，store 只按指令裁剪；空闲清理从原来的 2 小时改成「90 天未活跃才清」，服务层每小时最多扫一次，避免每次请求都跑 `deleteMany`
+- 材料读取接口：`GET /api/files/material/:sessionId` 读回挂着的材料（文件名、类型、正文、上传时间），会话不存在或材料已清空返回 `material: null`
+- Prisma 客户端提为共享 `DatabaseModule`：生词本与会话存的是同一个 `PrismaService` 连接池，不再各自 new 一个客户端
+- 真库实测（Supabase，重启后端后验证）：同一 `sessionId` 聊两轮后重启，追问「我叫什么、早上喝了什么」能答出上文（Lin、latte）；上传 txt 材料重启后 `GET /api/files/material/:sessionId` 仍读得到正文与文件名；未知 sessionId 返回 `material: null`，不报错
 
 ## 当前对外能力
 
@@ -93,13 +98,15 @@
 - 大模型：访客自带（五家白名单）；站点 `.env` 配了 Key 则作为兜底，访客不填也能用
 - 工具：`lookup_word` 查词（本地词表 30 条，英日韩法德）、`save_vocab` 存生词、`list_vocab` 复习时取回生词（可传 `topic` 按语义挑）；只有流式对话带工具
 - 生词本：按会话归属，会话 id 存在浏览器 localStorage，刷新后仍能找回；配了 `DATABASE_URL` 落 Postgres（Prisma 7），没配就是内存存储、重启即丢。页面右侧抽屉可直接看列表
+- 会话历史与材料：配了 `DATABASE_URL` 落 Postgres，后端重启后同 `sessionId` 能接着上文练、材料仍在；没配库走进程内存，重启即丢
 - 语义检索：配了 `EMBEDDING_*` 就按话题挑词（pgvector / 内存余弦），没配就按时间倒序，行为完全一致只是挑法不同
 - 材料：txt / pdf / docx，单文件 5MB
 - 浏览器：推荐 Edge（语音识别走微软服务）
 
 ## 已知限制
 
-- 材料与会话都在内存里，后端重启即失效
+- 不配 `DATABASE_URL` 时会话历史与材料仍是内存存储、重启即丢；配了库才落 Postgres。材料只存解析正文，原始文件不入库，重启后拿不回二进制，只能重新上传
+- 历史全量落库后每轮都拼进提示词，token 随对话涨；上下文压缩是下一单元，本单元没顺手做
 - 中文未对外开放：面向学中文的用户的界面语言与纠错口径还没设计，不能只翻开关
 - 拉丁字母材料无法区分英 / 法 / 德，只在跨文字体系时判定语种不一致
 - 材料语种按字符占比判定，中英各半的混排材料结果可能摆动，暂未按段落取众数
@@ -132,7 +139,7 @@
 - 工具调用只实测了 DeepSeek；Kimi / 通义 / GLM / OpenAI 的 function calling 遵守度与流式 `tool_calls` 分片方式差异未验证
 - 只测了英文查词，日韩法德的真实触发率与 `word` 参数是否带助词（如「눈치가」）尚未验证
 - 「该不该调工具」目前没有任何离线断言，只有人工问两句看有没有 `tool` 事件；正解是主线第 3 项的工具选择评测
-- Postgres 那条路**从未对真库跑过**：本机没有 Postgres 也没有 Docker，只验证到「Prisma 生成客户端、编译通过、无库时退回内存」。upsert 的复合唯一键、时区与 `createdAt` 排序只有单测层面的断言，第一次接真库要重跑一遍存 / 读 / 重复存
+- 会话 / 消息表只在小批量真库验证过（两轮对话 + 一次材料上传，重启读回）：长历史、并发写、消息量上来后的索引表现都没压测；时区与 `createdAt` 排序除单测外只验过少量数据
 - 生词本界面是只读的：能看列表、不能手动新增 / 删除 / 标「已复习」，也没有分页与搜索，超过 50 条（`limit` 默认值）得自己改参数才看得到后面的
 - 数据库在悉尼区（ap-southeast-2），跨境往返约 130 ms：热查询 188–245 ms，写词多一次往返。要更快就得重建项目并选新加坡；现阶段生词本一次查十几行，这点延迟用户感知不到
 - 连接必须用 Supavisor 池地址，且要带 `?sslmode=require&uselibpqcompat=true`：直连域名只有 IPv6（本机没有），而 pg 8.16 之后把 `sslmode=require` 当作 `verify-full`，Supavisor 的证书链是自签的，不带 `uselibpqcompat=true` 会报 `self-signed certificate in certificate chain`
@@ -158,7 +165,7 @@
 2. ~~**生词本（两个工具 + 状态）**~~（已完成：`save_vocab` / `list_vocab` + Postgres/Prisma 存储 + 内存回退 + 会话 id 持久化。原计划的「先落 JSON 文件」作废，直接上 Postgres，理由见 `docs/decisions.md`）
 3. ~~**工具选择的离线评测**~~（已完成：离线管路断言 13 条 + 真实跑批 11 条，`npm run eval:tools`；基线与失败项见上面「已完成」）
 
-主线三项都落地了，之后又补了生词本界面与 pgvector 语义复习（含真库联调）。下一个单元定为**会话与材料持久化**，具体到表结构、要改的文件和验收标准见下面「下一单元」一节。
+主线三项都落地了，之后又补了生词本界面、pgvector 语义复习（含真库联调），以及**会话与材料持久化**（见下面「会话与材料持久化（已完成）」一节）。下一个单元是**上下文压缩**。
 
 pgvector 单元遗留的欠账已结掉一半：真库已联调（Supabase，迁移、存词、`<=>` 检索、智谱 `embedding-2` 全部实测通过）。剩下的：① 数据量太小，HNSW 索引是否真被规划器用上还看不出来；② 语义质量（同场景的词是不是真能聚到一起）只用两个词验过，要存上一二十个不同场景的词再看。
 
@@ -168,48 +175,23 @@ pgvector 单元遗留的欠账已结掉一半：真库已联调（Supabase，迁
 
 第 2 项遗留的欠账已结：`DATABASE_URL` 配的是 Supabase 云库（悉尼区），迁移与生词本读写都在真库上跑过一遍。
 
-## 下一单元：会话与材料持久化（未开工）
+## 会话与材料持久化（已完成）
 
-**为什么先做这个**：现在对话历史与上传材料全在进程内存里，后端重启或空闲两小时就没了，演示时最尴尬。技术上真正值钱的是随之而来的上下文管理（下一单元「上下文压缩」），而不是多一张表。
+- 表：`sessions`（材料挂会话行，一个会话一份）+ `messages`（外键 `ON DELETE CASCADE`）；迁移 `20261205120000_sessions_messages`。因为 `init_vocab` 迁移后来被手工改过，`migrate dev` 会要求 reset，远端库不能 reset，所以这条迁移手写 SQL 后走 `migrate deploy` 应用
+- 存储：`SessionStore` 接口 + `MemorySessionStore` / `PrismaSessionStore`，令牌 `SESSION_STORE` 单独放 `session.tokens.ts`（避开 ESM 循环引用）；`PrismaService` 从生词本模块提为共享 `DatabaseModule`，两个存储共用一个连接池
+- 服务层：40 条历史截断、90 天空闲清理留在 `SessionService`，store 只负责读写；新增 `GET /api/files/material/:sessionId` 读回材料
+- 验收（真库 + 重启实测）：聊两轮后重启后端，同 `sessionId` 追问能答出上文；上传材料重启后仍读得到；未知会话返回 `material: null`。单测覆盖两实现口径、90 天清理、历史截断（`session.store.spec.ts` / `session.service.spec.ts` / `files.service.spec.ts`）
+- 遗留：历史全量拼进提示词，token 随对话涨，交给下一单元上下文压缩，本单元没顺手做
 
-**决定（已定，不必再讨论）**：
-- 存 **Postgres**，与生词本同一个库、同一个 Prisma 客户端；没配 `DATABASE_URL` 仍退回内存实现，对外行为一致。
-- 材料**只存解析后的正文**（上限 2 万字符，`text` 列够用），**不存 PDF/docx 二进制**——原始文件将来走对象存储，库里只放 key，这一步现在不做。
-- 清理策略从「内存 2 小时空闲清理」改成「90 天未活跃才清」，否则落库等于白存。
+## 下一单元：上下文压缩（未开工）
 
-**表结构草案**：
-
-```
-sessions (id text pk, created_at, last_active_at,
-          material_name, material_kind, material_text, material_uploaded_at)
-messages (id text pk, session_id text fk, role text, content text,
-          created_at, tool_calls jsonb null)
-```
-
-材料直接挂在 `sessions` 上，不单独拆表——一个会话只挂一份材料，拆了只是多一次 join。
-
-**要改的文件**：
-1. `server/prisma/schema.prisma` 加两个 model（`@@map` 到 `sessions` / `messages`），跑 `npm run db:migrate`
-2. `server/src/modules/session/` 加 `session.store.ts`（接口：取会话、追加消息、设材料、清材料、按空闲时间清理）+ `memory-session.store.ts` / `prisma-session.store.ts`，注册走 `*.tokens.ts`（别放 module 里，会踩 ESM 循环引用）
-3. `session.service.ts` 改成只通过 store 读写；现有「40 条历史上限」的截断逻辑保留在服务层
-4. `docs/decisions.md` 补一条：为什么只存解析后的正文、为什么清理改成 90 天
-
-**验收标准**：
-- 存两条消息 → 重启后端 → 同一 `sessionId` 再问，模型能接着上文（用 `/api/chat/stream` + 真库验证，不要只看单测）
-- 上传材料 → 重启 → 材料仍在，`GET /api/files/material/:sessionId` 能读到
-- 不配 `DATABASE_URL` 时行为与现在一致（内存实现）
-- 单测覆盖：两个实现的一致性、90 天清理、历史截断
-
-**已知的坑**：
-- 验证前要重启 dev 实例（`.env` 与 DB 客户端都在启动时读），改后端代码后等约 6 秒 watch 重启
-- 远端库上别用 `prisma migrate reset`（会清掉现有生词本数据），只 `migrate dev` / `migrate deploy`
-- 历史全量落库后每轮都拼进提示词，token 会随对话涨——这正是下一单元「上下文压缩」要处理的，别在本单元顺手做
+落库之后每轮都把全部历史拼进提示词，长对话 token 会持续涨。要做的是上下文裁剪 / 早期对话摘要一类的策略（超阈值后压缩历史，而不是无限堆最近 40 条），具体方案开工前再定。
 
 第 1 项的验收标准（写进 PR 描述）：工具调用次数与耗时能从 `/api/metrics` 看到；工具失败时用户仍能拿到一句可读回复；单测覆盖「不该调时不调」「工具报错回填」「超出轮数上限停下」。三条都已满足，对应 `agent.loop.spec.ts` 与 `tools.service.spec.ts`。
 
 ## 其他候选（配套加分，排在主线之后）
 
-1. **会话与材料持久化**（下一个单元，方案见上面「下一单元」一节）：会话与材料仍在内存里按 2 小时清理；沿用 `VocabStore` 那套「接口 + 两个实现」，别直接往 controller 里塞 Prisma
+1. ~~**会话与材料持久化**~~（已完成：`SessionStore` 接口 + 内存 / Prisma 两实现，材料随会话落库，90 天清理；见上面「会话与材料持久化（已完成）」）
 2. ~~生词本界面~~（已完成：`GET /api/vocab` 只读接口 + 页头抽屉 `VocabPanel.vue`）
 3. ~~pgvector 语义复习~~（已完成：`EmbeddingService` + `embedding` 列 + `list_vocab.topic` + 内存余弦回退；真库联调与 HNSW 索引已补）
 4. 材料语种按段落统计取众数，低于阈值标为未知
@@ -234,6 +216,7 @@ messages (id text pk, session_id text fk, role text, content text,
 - 生词本：同一 `sessionId` 先发 `{"text":"Please save the word 'borrow' with the sentence 'Can I borrow your pen?'"}`，再发 `{"text":"What words have I saved?"}`，第二次应看到 `tool list_vocab outcome=ok` 且回答里只有 borrow；换个 `sessionId` 重发第二句，应变成 `outcome=miss`。存几条后打开页头书形图标，抽屉里能看到词、时间与出处
 - 语义复习：配好 `EMBEDDING_*` 后存两个不同场景的词（如 `latte` / `deadline`），再发 `{"text":"复习一下点咖啡的词","language":"en"}`，`event: tool` 里 `list_vocab` 应带上 `matchedBy: topic` 且先取到 `latte`；不配 `EMBEDDING_*` 时同一句话仍能工作，只是变成按时间倒序（`matchedBy: recent` + `topicNote`）
 - 数据库：`cd server && npm run db:generate`（无需连库）→ 配好 `DATABASE_URL` 后 `npm run db:migrate`（迁移文件里已含 `CREATE EXTENSION IF NOT EXISTS vector` 与 HNSW 索引，不用手工补）→ `npm run db:studio` 直接看 `vocab_entries`。没配库时**预期**是内存存储，日志里会写明
+- 会话持久化：同一 `sessionId` 走 `/api/chat/stream` 聊两轮 → 重启后端 → 再问一句涉及上文的话，回复应接得上；上传材料后重启，`GET /api/files/material/:sessionId` 仍返回正文与文件名。远端库别用 `migrate reset`（清现有数据）；`init_vocab` 迁移后来被手工改过，`migrate dev` 会检测到漂移并要求 reset，这种情况把新迁移 SQL 手写进目录后用 `migrate deploy` 应用
 - 云库连接串（Supabase）：`postgresql://postgres.<ref>:<密码>@aws-1-<区域>.pooler.supabase.com:5432/postgres?sslmode=require&uselibpqcompat=true`。密码里的 `@`、`:` 要做百分号编码；用直连域名 `db.<ref>.supabase.co` 在只有 IPv4 的机器上会 `ENOTFOUND`
 - 提示词评测：`npm run eval`（真实调用，需 `server/.env` 配好密钥；详见 `server/eval/README.md`）
 - 工具选择评测：`npm test` 里的 `eval/tool-pipeline.spec.ts` 是免费的管路断言；`npm run eval:tools` 才是真实跑批（比 `npm run eval` 贵，每条至少两轮调用），报告写在 `server/eval/reports/*-tools.json`
