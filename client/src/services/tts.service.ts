@@ -1,4 +1,4 @@
-import { splitSentences } from '@/utils/text'
+import { hasSpokenContent, splitSentences, speakableText } from '@/utils/text'
 import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
 
 /**
@@ -115,6 +115,11 @@ function missingVoiceHint(language: LanguageCode): string {
   return `当前设备没有安装${label}语音包，暂时只能看文字。可以在系统设置里添加${label}语音后重新进入页面。`
 }
 
+/** 不发声的句子也要占一点时间，字幕高亮才看得出来在往前读 */
+function silentDelay(sentence: string): number {
+  return Math.min(1200, 350 + sentence.length * 45)
+}
+
 class WebSpeechTts implements TtsProvider {
   /** 每次播放递增，用来丢弃打断后迟到的回调 */
   private session = 0
@@ -122,6 +127,7 @@ class WebSpeechTts implements TtsProvider {
   private handlers: TtsHandlers = {}
   private voice: SpeechSynthesisVoice | undefined
   private ttsLang = 'en-US'
+  private languageCode: LanguageCode = DEFAULT_LANGUAGE
 
   get supported(): boolean {
     return typeof window !== 'undefined' && 'speechSynthesis' in window
@@ -155,6 +161,7 @@ class WebSpeechTts implements TtsProvider {
     this.sentences = sentences
     this.handlers = handlers
     this.ttsLang = language.ttsLang
+    this.languageCode = language.code
 
     void this.startPlayback(token, language.code)
   }
@@ -196,7 +203,20 @@ class WebSpeechTts implements TtsProvider {
       return
     }
 
-    const utterance = new SpeechSynthesisUtterance(this.sentences[index])
+    // 引号里夹着练习语种念不出来的文字（比如英语回复引一句中文）就不发声，
+    // 但字幕高亮照常往前走，免得高亮停在上句、也免得句子被跳过
+    const sentence = this.sentences[index]
+    const spoken = speakableText(sentence, this.languageCode)
+    if (!spoken || !hasSpokenContent(spoken)) {
+      if (index === 0) {
+        this.handlers.onStart?.()
+      }
+      this.handlers.onSentence?.(index)
+      window.setTimeout(() => this.speakAt(index + 1, token), silentDelay(sentence))
+      return
+    }
+
+    const utterance = new SpeechSynthesisUtterance(spoken)
     utterance.lang = this.ttsLang
     utterance.rate = 0.95
     utterance.pitch = 1
