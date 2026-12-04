@@ -11,7 +11,7 @@ import LanguageSelect from '@/components/layout/LanguageSelect.vue'
 import { useBackendHealth } from '@/composables/useBackendHealth'
 import { useLlmSetup } from '@/composables/useLlmSetup'
 import type { AsrResult } from '@/services/asr.service'
-import { sendMessage } from '@/services/chat.service'
+import { streamMessage } from '@/services/chat.service'
 import { clearMaterial, uploadMaterial } from '@/services/file.service'
 import { ApiError } from '@/services/http'
 import { translateReply } from '@/services/translate.service'
@@ -28,6 +28,8 @@ const interimText = ref('')
 const recording = ref(false)
 /** 已发请求、等待模型回复 */
 const pending = ref(false)
+/** 已经收到第一段文字，正在往上贴字；此时不再显示「正在思考」气泡 */
+const streaming = ref(false)
 /** 会话 id，首次对话或首次上传材料时由后端创建后回填 */
 const sessionId = ref<string>()
 /** 接口错误提示，展示在输入区下方 */
@@ -255,22 +257,56 @@ function handleLlmCleared(): void {
 
 async function requestReply(text: string): Promise<void> {
   pending.value = true
+  streaming.value = false
   chatError.value = ''
 
-  try {
-    const response = await sendMessage({
-      sessionId: sessionId.value,
-      text,
-      language: language.value,
-    })
-    sessionId.value = response.sessionId
+  // 用 ref 而不是普通变量：回复是在流式回调里建出来的，
+  // 普通 let 变量在 await 之后会被 TS 判成永远是 null
+  const replyMessage = ref<ChatMessage | null>(null)
 
-    const reply = createMessage('assistant', response.reply, language.value)
-    messages.value.push(reply)
-    speak(reply)
+  try {
+    const result = await streamMessage(
+      {
+        sessionId: sessionId.value,
+        text,
+        language: language.value,
+      },
+      {
+        onSession: (id) => {
+          sessionId.value = id
+        },
+        onDelta: (delta) => {
+          streaming.value = true
+          if (!replyMessage.value) {
+            replyMessage.value = createMessage('assistant', delta, language.value)
+            messages.value.push(replyMessage.value)
+            return
+          }
+          replyMessage.value.text += delta
+        },
+      },
+    )
+
+    const message = replyMessage.value
+    if (message) {
+      // 以服务端给的完整文本为准：它去掉了首尾空白，也是写进会话历史的那份
+      message.text = result.reply
+      speak(message)
+    }
+
+    console.debug(
+      `[stream] 首字 ${result.firstTokenMs}ms，整段 ${result.totalMs}ms，${result.reply.length} 字符`,
+    )
   } catch (error) {
+    // 收了一半就断的回复不进上下文，界面上也一并撤掉：
+    // 让「看得见的助手消息」始终等于「服务端记下的那条」，下一轮才不会被幽灵消息带偏
+    const message = replyMessage.value
+    if (message) {
+      messages.value = messages.value.filter((item) => item.id !== message.id)
+    }
     chatError.value = describeError(error, '网络异常，请稍后再试')
   } finally {
+    streaming.value = false
     pending.value = false
   }
 }
@@ -544,7 +580,7 @@ async function handleClearMaterial(): Promise<void> {
             :messages="messages"
             :language="language"
             :interim="interimText"
-            :pending="pending"
+            :pending="pending && !streaming"
             :speaking-id="speakingMessageId"
             :speaking-sentence="speakingSentence"
             @replay="replayReply"

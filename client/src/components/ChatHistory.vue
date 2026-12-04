@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { ChatMessage } from '@/types/chat'
 import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
 import { splitSentences } from '@/utils/text'
@@ -51,17 +51,30 @@ function toggleTranslation(message: ChatMessage): void {
 
 const scroller = ref<HTMLElement | null>(null)
 
-async function scrollToBottom(): Promise<void> {
+async function scrollToBottom(smooth = true): Promise<void> {
   await nextTick()
   const element = scroller.value
   if (element) {
-    element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
+    element.scrollTo({ top: element.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
   }
 }
 
-watch(() => [props.messages.length, props.interim, props.pending, props.speakingId], scrollToBottom, {
-  immediate: true,
-})
+/**
+ * 最后一条消息的长度。
+ * 流式回复时消息条数不变、只有文字在长，光看 length 不会触发滚动，
+ * 所以把「最近一条有多长」也算进触发条件。
+ */
+const tailLength = computed(() => props.messages.at(-1)?.text.length ?? 0)
+
+watch(
+  () => [props.messages.length, tailLength.value, props.interim, props.pending, props.speakingId],
+  (next, previous) => {
+    // 新消息进来时平滑滚动；流式吐字时每几十毫秒一次，用平滑动画会互相叠加、看起来发飘
+    const isNewMessage = !previous || next[0] !== previous[0]
+    void scrollToBottom(isNewMessage)
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

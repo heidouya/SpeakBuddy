@@ -61,7 +61,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   if (!response.ok) {
-    const { message, code } = await readError(response)
+    const { message, code } = await readApiError(response)
     throw new ApiError(message, response.status, code)
   }
 
@@ -71,8 +71,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 /**
  * NestJS 的错误响应形如 { message: string | string[], code?: string }，
  * 这里取出来直接展示，避免前端只能看到「请求失败（500）」这种无用信息。
+ *
+ * 对流式请求同样适用：SSE 端点出错时是普通的 JSON 错误响应，没开始就失败。
  */
-async function readError(response: Response): Promise<ErrorPayload> {
+export async function readApiError(response: Response): Promise<ErrorPayload> {
   const fallback = `请求失败（${response.status}）`
   try {
     const data = (await response.json()) as { message?: string | string[]; code?: string }
