@@ -1,11 +1,12 @@
 import { BadRequestException, HttpException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import { MetricsService } from '../metrics/metrics.service.js';
 import { readLlmCredentials } from './llm.credentials.js';
 import { LlmService } from './llm.service.js';
 
 function createService(env: Record<string, string> = {}): LlmService {
   const config = { get: (key: string) => env[key] } as unknown as ConfigService;
-  return new LlmService(config);
+  return new LlmService(config, new MetricsService());
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -466,5 +467,70 @@ describe('LlmService 的跨厂商回退', () => {
     });
 
     expect(service.serverKeyConfigured).toBe(true);
+  });
+});
+
+describe('LlmService 的调用流水', () => {
+  const env = {
+    LLM_API_KEY: 'sk-server-123456',
+    LLM_PROVIDER: 'deepseek',
+    LLM_FALLBACK_PROVIDERS: 'moonshot',
+    LLM_API_KEY_MOONSHOT: 'sk-moon-123456',
+    LLM_RETRY_BACKOFF_MS: '0',
+  };
+
+  it('把尝试次数、经过的厂商、回退标记都记进指标', async () => {
+    const metrics = new MetricsService();
+    const config = { get: (key: string) => env[key] } as unknown as ConfigService;
+    const service = new LlmService(config, metrics);
+
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(errorResponse(503))
+        .mockResolvedValueOnce(errorResponse(503))
+        .mockResolvedValueOnce(okResponse('hi there')),
+    );
+
+    await service.chat([{ role: 'user', content: 'hi' }]);
+
+    const snapshot = metrics.snapshot();
+    const [record] = snapshot.recent;
+
+    expect(snapshot.total).toBe(1);
+    expect(snapshot.byOutcome.ok).toBe(1);
+    expect(snapshot.fallback).toEqual({ count: 1, rate: 1 });
+    expect(record.providers).toEqual(['deepseek', 'deepseek', 'moonshot']);
+    expect(record.attempts).toBe(3);
+    expect(record.fallback).toBe(true);
+    expect(record.chars).toBe('hi there'.length);
+  });
+
+  it('流式记首字耗时，失败的记错误码', async () => {
+    const metrics = new MetricsService();
+    const config = { get: (key: string) => env[key] } as unknown as ConfigService;
+    const service = new LlmService(config, metrics);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => sseResponse([deltaLine('Hi'), 'data: [DONE]\n\n'])),
+    );
+    await collect(service.chatStream([{ role: 'user', content: 'hi' }]));
+
+    const ok = metrics.snapshot().recent.at(-1);
+    expect(ok?.kind).toBe('stream');
+    expect(ok?.outcome).toBe('ok');
+    expect(ok?.firstTokenMs).toBeTypeOf('number');
+
+    vi.stubGlobal('fetch', vi.fn(async () => errorResponse(401)));
+    await expect(
+      service.chat([{ role: 'user', content: 'hi' }], undefined, {
+        provider: 'zhipu',
+        apiKey: 'sk-wrong-123456',
+      }),
+    ).rejects.toBeInstanceOf(Error);
+
+    expect(metrics.snapshot().byCode).toEqual({ llm_key_invalid: 1 });
   });
 });

@@ -8,6 +8,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MetricsService } from '../metrics/metrics.service.js';
+import type { LlmCallKind, LlmCallTrace } from '../metrics/metrics.types.js';
 import {
   DEFAULT_PROVIDER_ID,
   LLM_PROVIDERS,
@@ -86,7 +88,10 @@ export class LlmService implements LlmProvider {
   private readonly temperature: number;
   private readonly maxTokens: number;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private readonly metrics: MetricsService,
+  ) {
     this.serverApiKey = config.get<string>('LLM_API_KEY')?.trim() ?? '';
 
     const rawProvider = (config.get<string>('LLM_PROVIDER')?.trim() ?? '').toLowerCase();
@@ -127,30 +132,44 @@ export class LlmService implements LlmProvider {
     credentials?: LlmCredentials,
   ): Promise<string> {
     const configs = this.pickConfigs(credentials);
+    const startedAt = Date.now();
+    const trace = this.newTrace('chat');
 
-    const data = await this.runWithChain('对话', configs, (config, budget) =>
-      this.completeOnce(
-        config,
-        {
-          model: config.model,
-          messages,
-          temperature: options.temperature ?? this.temperature,
-          max_tokens: options.maxTokens ?? this.maxTokens,
-          stream: false,
-        },
-        budget,
-      ),
-    );
-
-    const content = data.choices?.[0]?.message?.content?.trim();
-
-    if (!content) {
-      throw new BadGatewayException({
-        message: '大模型没有返回内容，请再试一次',
-        code: 'llm_empty_reply',
+    try {
+      const data = await this.runWithChain('对话', configs, (config, budget) => {
+        trace.providers.push(config.provider);
+        return this.completeOnce(
+          config,
+          {
+            model: config.model,
+            messages,
+            temperature: options.temperature ?? this.temperature,
+            max_tokens: options.maxTokens ?? this.maxTokens,
+            stream: false,
+          },
+          budget,
+        );
       });
+
+      const content = data.choices?.[0]?.message?.content?.trim();
+
+      if (!content) {
+        throw new BadGatewayException({
+          message: '大模型没有返回内容，请再试一次',
+          code: 'llm_empty_reply',
+        });
+      }
+
+      trace.outcome = 'ok';
+      trace.chars = content.length;
+      return content;
+    } catch (error) {
+      trace.outcome = 'error';
+      trace.code = llmErrorCode(error);
+      throw error;
+    } finally {
+      this.finishTrace(trace, startedAt);
     }
-    return content;
   }
 
   /**
@@ -169,55 +188,71 @@ export class LlmService implements LlmProvider {
   ): AsyncGenerator<string> {
     const configs = this.pickConfigs(credentials);
     const budget = new LlmBudget(this.budgetMs);
+    const startedAt = Date.now();
+    const trace = this.newTrace('stream');
     let lastError: unknown;
 
-    for (let index = 0; index < configs.length; index += 1) {
-      const config = configs[index];
-      const body = {
-        model: config.model,
-        messages,
-        temperature: options.temperature ?? this.temperature,
-        max_tokens: options.maxTokens ?? this.maxTokens,
-        stream: true,
-      };
+    try {
+      for (let index = 0; index < configs.length; index += 1) {
+        const config = configs[index];
+        const body = {
+          model: config.model,
+          messages,
+          temperature: options.temperature ?? this.temperature,
+          max_tokens: options.maxTokens ?? this.maxTokens,
+          stream: true,
+        };
 
-      for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
-        let emitted = false;
+        for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+          let emitted = false;
+          trace.providers.push(config.provider);
 
-        try {
-          for await (const chunk of this.streamOnce(config, body, budget, options.signal)) {
-            emitted = true;
-            yield chunk;
-          }
-          return;
-        } catch (error) {
-          lastError = error;
+          try {
+            for await (const chunk of this.streamOnce(config, body, budget, options.signal)) {
+              emitted = true;
+              // 只记第一次吐字的时刻：这才是用户感知的「等多久才看到东西」
+              trace.firstTokenMs ??= Date.now() - startedAt;
+              trace.chars = (trace.chars ?? 0) + chunk.length;
+              yield chunk;
+            }
+            trace.outcome = 'ok';
+            return;
+          } catch (error) {
+            lastError = error;
 
-          // 已经输出过内容就不再重来、也不换厂商，否则用户会看到、听到两个开头
-          const step = emitted
-            ? ({ action: 'fail' } as const)
-            : this.decideAfterFailure(error, attempt, budget, index + 1 < configs.length);
+            // 已经输出过内容就不再重来、也不换厂商，否则用户会看到、听到两个开头
+            const step = emitted
+              ? ({ action: 'fail' } as const)
+              : this.decideAfterFailure(error, attempt, budget, index + 1 < configs.length);
 
-          if (step.action === 'fail') {
-            throw error;
-          }
+            if (step.action === 'fail') {
+              throw error;
+            }
 
-          if (step.action === 'next') {
+            if (step.action === 'next') {
+              this.logger.warn(
+                `流式对话：${config.provider} 不可用（${llmErrorCode(error)}），改用 ${configs[index + 1].provider}`,
+              );
+              break;
+            }
+
             this.logger.warn(
-              `流式对话：${config.provider} 不可用（${llmErrorCode(error)}），改用 ${configs[index + 1].provider}`,
+              `流式对话第 ${attempt} 次尝试失败（${llmErrorCode(error)}），${step.waitMs}ms 后重试`,
             );
-            break;
+            await this.sleep(step.waitMs);
           }
-
-          this.logger.warn(
-            `流式对话第 ${attempt} 次尝试失败（${llmErrorCode(error)}），${step.waitMs}ms 后重试`,
-          );
-          await this.sleep(step.waitMs);
         }
       }
-    }
 
-    throw lastError;
+      throw lastError;
+    } catch (error) {
+      trace.outcome = 'error';
+      trace.code = llmErrorCode(error);
+      throw error;
+    } finally {
+      // 没走到 return 也没报错，说明调用方提前 break 了（客户端断开、页面刷新）
+      this.finishTrace(trace, startedAt);
+    }
   }
 
   /** 用一条极短的请求验证密钥，失败会抛出带 code 的异常由前端展示。
@@ -225,25 +260,75 @@ export class LlmService implements LlmProvider {
   async verify(credentials: LlmCredentials): Promise<LlmVerifyResult> {
     const config = this.pickConfig(credentials);
     const startedAt = Date.now();
+    const trace = this.newTrace('verify');
+    trace.providers.push(config.provider);
 
-    await this.completeOnce(
-      config,
-      {
+    try {
+      await this.completeOnce(
+        config,
+        {
+          model: config.model,
+          messages: [{ role: 'user', content: 'ping' }],
+          temperature: 0,
+          max_tokens: 4,
+          stream: false,
+        },
+        new LlmBudget(Math.min(this.attemptMs, this.budgetMs)),
+      );
+
+      trace.outcome = 'ok';
+      return {
+        provider: config.provider,
+        providerLabel: LLM_PROVIDERS[config.provider].label,
         model: config.model,
-        messages: [{ role: 'user', content: 'ping' }],
-        temperature: 0,
-        max_tokens: 4,
-        stream: false,
-      },
-      new LlmBudget(Math.min(this.attemptMs, this.budgetMs)),
-    );
+        latencyMs: Date.now() - startedAt,
+      };
+    } catch (error) {
+      trace.outcome = 'error';
+      trace.code = llmErrorCode(error);
+      throw error;
+    } finally {
+      this.finishTrace(trace, startedAt);
+    }
+  }
 
+  /** 一条空流水；outcome 默认「被放弃」，正常走完的路径会把它改成 ok */
+  private newTrace(kind: LlmCallKind): LlmCallTrace {
     return {
-      provider: config.provider,
-      providerLabel: LLM_PROVIDERS[config.provider].label,
-      model: config.model,
-      latencyMs: Date.now() - startedAt,
+      at: 0,
+      kind,
+      outcome: 'aborted',
+      providers: [],
+      attempts: 0,
+      fallback: false,
+      totalMs: 0,
     };
+  }
+
+  /** 收尾：补齐派生字段、写进指标、打一行能 grep 的日志 */
+  private finishTrace(trace: LlmCallTrace, startedAt: number): void {
+    trace.at = Date.now();
+    trace.totalMs = trace.at - startedAt;
+    trace.attempts = trace.providers.length;
+    trace.fallback = new Set(trace.providers).size > 1;
+
+    this.metrics.record(trace);
+    this.logger.log(
+      [
+        '模型调用',
+        `kind=${trace.kind}`,
+        `outcome=${trace.outcome}`,
+        `providers=${trace.providers.join(',') || '-'}`,
+        `attempts=${trace.attempts}`,
+        `fallback=${trace.fallback}`,
+        `firstTokenMs=${trace.firstTokenMs ?? '-'}`,
+        `totalMs=${trace.totalMs}`,
+        `chars=${trace.chars ?? '-'}`,
+        trace.code ? `code=${trace.code}` : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
   }
 
   /**

@@ -29,6 +29,7 @@ server/src/
 │   ├── session/       内存会话（历史 + 材料），2 小时空闲清理
 │   ├── llm/           OpenAI 兼容代理：访客密钥按请求透传，厂商地址走白名单
 │   ├── chat/          POST /api/chat/message，含多语种提示词
+│   ├── metrics/       调用流水与聚合指标，GET /api/metrics
 │   └── files/         上传解析 + 材料挂载/清空
 └── main.ts            全局前缀、CORS、参数校验
 ```
