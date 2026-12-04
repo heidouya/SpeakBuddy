@@ -41,6 +41,7 @@ npm run dev:client        # 前端 5173
 npm run dev:server        # 后端 3000（watch）
 npm run build             # 两端构建
 npm run test:server       # 后端单测（vitest）
+npm run check:docs        # 检查 docs/status.md 是否落后于当前提交
 
 # 前端
 cd client && npm run dev
@@ -58,9 +59,10 @@ cd server && npx vitest run
 1. 提交信息用中文 Conventional Commits（`feat` / `fix` / `docs` / `style` / `refactor` / `perf` / `chore` / `test`）
 2. 细粒度提交：一个最小单元一次提交，不攒大块
 3. 写完小单元直接提交，不必等确认
-4. **每完成一个单元，同步更新 `docs/status.md`**（进度、下一步、已知限制）
+4. **每完成一个单元，同步更新 `docs/status.md`**（进度、下一步、已知限制），并把开头的「对应提交」改成当前提交
 5. 做出非显然的取舍时，在 `docs/decisions.md` 追加一条，两三行讲清为什么
 6. 状态与决策里只写工程事实：不写本机绝对路径、内网地址、密钥、成本推算、个人信息
+7. **提交前先 `git status`**：确认没有遗漏的文件，也确认没有把不该进仓库的东西加进去
 
 ## 加一个语种的步骤
 

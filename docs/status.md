@@ -1,7 +1,8 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `37af2f1`
+> 最后更新：2026-12-05，对应提交 `da8630c`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
+> 落后太多时 `npm run check:docs` 会提示。
 
 ## 已完成（已验证）
 
@@ -41,5 +42,6 @@
 
 - 后端单测：`npm run test:server`（语种识别、提示词、会话、文件、健康检查）
 - 前端类型：`cd client && npx vue-tsc --noEmit`
+- 文档新鲜度：`npm run check:docs`（落后超过 10 个提交会报错）
 - 真实对话：`server/.env` 配好 `LLM_API_KEY` 后直接调接口或页面说话
 - 无界面验证：CDP 驱动 Edge 无头实例，注入文件、读 DOM 文案、截图
