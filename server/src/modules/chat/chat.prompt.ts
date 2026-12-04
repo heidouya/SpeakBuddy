@@ -6,9 +6,9 @@ const MATERIAL_MAX_CHARS = 4000;
 export const CONTEXT_TURNS = 12;
 
 /** 当前支持的口语语种，新增语言时只改这里和下面的 PROFILE */
-export type LanguageCode = 'en' | 'ja' | 'zh' | 'ko';
+export type LanguageCode = 'en' | 'ja' | 'zh' | 'ko' | 'fr' | 'de';
 
-export const SUPPORTED_LANGUAGES: LanguageCode[] = ['en', 'ja', 'zh', 'ko'];
+export const SUPPORTED_LANGUAGES: LanguageCode[] = ['en', 'ja', 'zh', 'ko', 'fr', 'de'];
 
 interface LanguageProfile {
   /** 目标语言的英文名，用于告诉模型用哪种语言回复 */
@@ -49,6 +49,20 @@ const PROFILES: Record<LanguageCode, LanguageProfile> = {
     correctionFocus:
       'Watch particles, verb endings and speech-level consistency (해요체 vs 합니다체). Do not mix politeness levels inside one sentence without a reason.',
     speakingFocus: 'Use 해요체 by default, the way a friendly tutor talks to an adult learner.',
+  },
+  fr: {
+    target: 'French',
+    tipLabel: 'Petite astuce :',
+    correctionFocus:
+      'Watch gender and number agreement, articles and verb conjugation. Give the corrected phrase itself rather than a grammar lecture.',
+    speakingFocus: 'Use conversational French with tu-form by default; switch to vous only if the learner does.',
+  },
+  de: {
+    target: 'German',
+    tipLabel: 'Kleiner Tipp:',
+    correctionFocus:
+      'Watch case endings, article choice and verb position (especially in subordinate clauses). Give the corrected phrase itself rather than a grammar lecture.',
+    speakingFocus: 'Use conversational German with du-form by default; switch to Sie only if the learner does.',
   },
 };
 
