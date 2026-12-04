@@ -19,6 +19,7 @@ export class ApiError extends Error {
 
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  /** 普通对象按 JSON 发送；FormData 原样发送（浏览器自动带 boundary） */
   body?: unknown
   signal?: AbortSignal
 }
@@ -26,12 +27,16 @@ interface RequestOptions {
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, signal } = options
 
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
+  const payload = body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body)
+
   let response: Response
   try {
     response = await fetch(`${API_PREFIX}${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers:
+        body === undefined || isFormData ? undefined : { 'Content-Type': 'application/json' },
+      body: payload,
       signal,
     })
   } catch (error) {
