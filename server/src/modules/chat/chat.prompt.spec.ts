@@ -11,6 +11,25 @@ describe('buildSystemPrompt', () => {
     expect(prompt).not.toContain('Learning material');
   });
 
+  it('没有材料时也要求先给目标语表达再回声原句', () => {
+    const prompt = buildSystemPrompt(null, 'ja');
+    expect(prompt).toContain('lead with the Japanese expression');
+    expect(prompt).toContain('echoing the learner');
+  });
+
+  it('回声原句给了长度与标点约束，不放开整句换语种', () => {
+    const prompt = buildSystemPrompt(null, 'en');
+    expect(prompt).toContain('a few words');
+    expect(prompt).toContain('drop its punctuation');
+    expect(prompt).toContain('never a whole sentence');
+    expect(prompt).not.toContain('Always reply in English only');
+  });
+
+  it('回复结构写明顺序：回答 → 一条提示 → 一个追问', () => {
+    const prompt = buildSystemPrompt(null, 'en');
+    expect(prompt).toContain('answer, then at most one short gentle tip, then exactly one short follow-up question');
+  });
+
   it('材料与练习语种一致时不追加跨语言规则', () => {
     const prompt = buildSystemPrompt(ENGLISH_MATERIAL, 'en');
     expect(prompt).toContain('written in a Latin-script language');
@@ -28,6 +47,12 @@ describe('buildSystemPrompt', () => {
     const prompt = buildSystemPrompt(ENGLISH_MATERIAL, 'zh');
     expect(prompt).toContain('not the practice language');
     expect(prompt).toContain('Keep every reply in Mandarin Chinese');
+  });
+
+  it('跨语言规则不再重复「先给表达再说原句」，只讲材料怎么用', () => {
+    const prompt = buildSystemPrompt(CHINESE_MATERIAL, 'ja');
+    expect(prompt).toContain('never paste or read material text');
+    expect(prompt.match(/give the Japanese version first/g) ?? []).toHaveLength(0);
   });
 
   it('超长材料会截断并标记', () => {
