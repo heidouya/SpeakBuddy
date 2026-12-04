@@ -1,0 +1,65 @@
+/**
+ * 支持的练习语种。
+ *
+ * 新增语种时只需要在这里加一条：识别语言、朗读语言、句末标点、界面示例都从这里取，
+ * 组件和 service 里不要再出现写死的语言字符串。
+ */
+
+export type LanguageCode = 'en' | 'ja' | 'zh'
+
+export interface LanguageOption {
+  code: LanguageCode
+  /** 界面上的中文名 */
+  label: string
+  /** 语言自称，用于「示例句子」等场景 */
+  nativeName: string
+  /** BCP-47，传给语音识别 */
+  asrLang: string
+  /** BCP-47，传给语音合成 */
+  ttsLang: string
+  /** 视为句子结束的标点（含中文全角） */
+  terminators: string
+  /** 字幕区的空状态示例，帮用户开口 */
+  example: string
+  /** 是否已在界面上对外开放；未开放的语种只在内部验证 */
+  released: boolean
+}
+
+export const LANGUAGES: LanguageOption[] = [
+  {
+    code: 'en',
+    label: '英语',
+    nativeName: 'English',
+    asrLang: 'en-US',
+    ttsLang: 'en-US',
+    terminators: '.!?…',
+    example: "Hi, I'd like to practice ordering coffee.",
+    released: true,
+  },
+  {
+    code: 'ja',
+    label: '日语',
+    nativeName: '日本語',
+    asrLang: 'ja-JP',
+    ttsLang: 'ja-JP',
+    terminators: '。！？!?…',
+    example: 'こんにちは、カフェで注文する練習をしたいです。',
+    released: true,
+  },
+  {
+    code: 'zh',
+    label: '中文',
+    nativeName: '中文',
+    asrLang: 'zh-CN',
+    ttsLang: 'zh-CN',
+    terminators: '。！？!?…',
+    example: '你好，我想练习在咖啡店点单。',
+    released: false,
+  },
+]
+
+export const DEFAULT_LANGUAGE: LanguageCode = 'en'
+
+export function findLanguage(code: string | undefined): LanguageOption {
+  return LANGUAGES.find((item) => item.code === code) ?? LANGUAGES[0]
+}
