@@ -27,7 +27,7 @@ server/src/
 ├── modules/
 │   ├── health/        GET /api/health
 │   ├── session/       内存会话（历史 + 材料），2 小时空闲清理
-│   ├── llm/           OpenAI 兼容协议代理，密钥只在后端
+│   ├── llm/           OpenAI 兼容代理：访客密钥按请求透传，厂商地址走白名单
 │   ├── chat/          POST /api/chat/message，含多语种提示词
 │   └── files/         上传解析 + 材料挂载/清空
 └── main.ts            全局前缀、CORS、参数校验
@@ -52,7 +52,7 @@ cd server && npm run build
 cd server && npx vitest run
 ```
 
-环境变量：复制 `server/.env.example` 为 `server/.env` 后填 `LLM_API_KEY`。**密钥只放 `.env`，永不进仓库、不进对话。**
+环境变量：复制 `server/.env.example` 为 `server/.env` 后填 `LLM_API_KEY`。**站点自己的密钥只放 `.env`，永不进仓库、不进对话**；访客可以在页面设置面板里填自己的密钥，只存在他的浏览器里。
 
 ## 协作约定
 
@@ -74,6 +74,7 @@ cd server && npx vitest run
 ## 已知坑
 
 - **`npm install` 会失败**：npm 10 的 arborist bug（`Cannot read properties of null (reading 'edgesOut')`），`server/.npmrc` 已写 `legacy-peer-deps=true`，手工装包时也要带 `--legacy-peer-deps`
+- **ESM 循环引用不会在单测里暴露**：注入令牌（如 `LLM_PROVIDER`）若放在 module 文件里，controller 与 module 互相 import，只有真正起服务时才报 `Cannot access before initialization`。令牌统一放 `*.tokens.ts`；改完后端至少 `npm run build` 再起一次服务
 - **TS 6 不能再用 `baseUrl`**：`paths` 里写相对 tsconfig 的路径
 - **语音识别和朗读依赖浏览器与系统**：推荐 Edge；Chrome 的识别服务依赖 Google，国内可能报 `network`。设备没装对应语音包时朗读会提示「只能看文字」，这是预期行为，不要用别的语种音色兜底
 - **无头浏览器验证**：Chrome 起 `--remote-debugging-port` 会立刻退出，用 Edge；文件上传可走 CDP `DOM.setFileInputFiles`
