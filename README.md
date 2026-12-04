@@ -1,7 +1,7 @@
 # SpeakBuddy 口语陪练
 
 网页版口语陪练。当前阶段只做最小可用版：卡通形象 + 浏览器语音对话 + 材料上传。
-目前对外提供英语与日语，语种切换在页头右侧。
+对外提供英语、日语、韩语；中文、法语、德语已接入，先在内部验证，用 `?lang=zh|fr|de` 进入。
 
 ## 技术栈
 
@@ -73,7 +73,7 @@ copy .env.example .env     # macOS / Linux 用 cp
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/health` | 健康检查 |
-| POST | `/api/chat/message` | 发送一句话，返回目标语种回复；首次不传 `sessionId`，响应里会返回新的；可选 `language`（`en` / `ja` / `zh`，不传按英语） |
+| POST | `/api/chat/message` | 发送一句话，返回目标语种回复；首次不传 `sessionId`，响应里会返回新的；可选 `language`（`en` / `ja` / `ko` / `zh` / `fr` / `de`，不传按英语） |
 
 ## 多语种
 
