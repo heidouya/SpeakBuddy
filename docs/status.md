@@ -1,6 +1,6 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `14cbae7`
+> 最后更新：2026-12-05，对应提交 `2b6e77d`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
 > 落后太多时 `npm run check:docs` 会提示。
 
@@ -73,6 +73,9 @@
 - 会话 id 落到 localStorage：刷新页面不再换 id，生词本按 id 归属才找得回来；服务端 `getOrCreate` 遇到不认识的 id 就按它建空会话（原来会另生成一个新 id，等于把词丢了）
 - 数据库连不上只打 error 日志、不拦启动；工具失败由 `ToolsService` 兜成 observation，聊天与朗读不受影响
 - 实测（真实链路，DeepSeek，未配库=内存存储）：同一 sessionId 下「存 borrow」→ `save_vocab ok`，「我存过什么」→ `list_vocab ok` 且答出 borrow；换新 sessionId 问同一句 → `list_vocab miss`，模型如实说列表是空的；`/api/metrics` 里 `tools.byTool: { save_vocab: 1, list_vocab: 2 }`
+- 工具选择评测拆两半：离线 `eval/tool-pipeline.spec.ts`（13 条，脚本化假模型 + 真注册表，`npm test` 会跑，不花钱）钉住「执行 → 回填 → 记账 → 出错兜底 → 轮数用尽给兜底」；真实跑批 `npm run eval:tools`（11 条用例，`eval/tool-cases.ts` + `eval/tool-judge.ts`）判「该调时调对了 / 不该调时忍住了 / 参数合规 / 没出错 / 没漏工具痕迹」，工具轮之后顺带再判一次回复结构
+- 跑批基线（DeepSeek `deepseek-chat`，11 条 × 1 次）：工具五项判据全 100%；总体 91%（10/11），唯一失败是「我存过哪些词」——读到两条词条但用祈使句收尾，没有追问
+- 判分器修了一处误杀：句子以引号里的例句收尾（`Try saying this: "Could I get a latte, please?"`）会被当成一次追问，现在先把成对引号段剔掉再判；改完用旧报告回放复核，提示词批次分数不变（98%）
 
 ## 当前对外能力
 
@@ -123,6 +126,10 @@
 - 会话 id 是客户端自己带上来、服务端照单全收的，没有鉴权：知道别人的 id 就能读别人的生词本。生词本只放练习词汇这种低价值数据，等有了登录再换成用户 id
 - 内存实现每会话 200 条上限、超出直接丢弃；Prisma 实现没有这个上限，两边行为并不完全一致（只保证「单测覆盖的那几条」一致）
 - 两轮工具之后提示词的句式约束会松：实测出现过一句回复里两个问句（要求是每轮只追问一句），提示词层面没兜住，也没断言
+- 工具选择评测只有 11 条、单次跑：工具五项判据全 100% 说明「这三类该不该调」没踩坑，证明不了模型在边界情况（用户说「随便聊聊」却又问了个词义）上也稳；引用数字前要用 `EVAL_REPEAT=3`
+- 工具评测只跑过 DeepSeek；各家 function calling 的触发倾向差别不小，换厂商要重跑
+- `list_vocab` 之后模型偶尔用祈使句收尾（`try making a sentence with…`）而不追问，属于「恰好一个追问」这条契约的真失守，暂未修提示词
+- 本地词表只有 30 条，日语 6 条覆盖极窄：评测里「注文」查不到，走的是 `miss` + 模型自答，所以口语料里「查词」和「模型本来就会」混在一起，分数没法区分
 
 ## 下一步：工具调用与多步编排（主线）
 
@@ -130,9 +137,15 @@
 
 1. ~~**打通 agent loop（一个工具）**~~（已完成，见上面「已完成」最后几条）
 2. ~~**生词本（两个工具 + 状态）**~~（已完成：`save_vocab` / `list_vocab` + Postgres/Prisma 存储 + 内存回退 + 会话 id 持久化。原计划的「先落 JSON 文件」作废，直接上 Postgres，理由见 `docs/decisions.md`）
-3. **工具选择的离线评测**（下一步）：复用 `server/eval/` 的判分器思路，用假模型响应断言「该调工具时调了、不该调时没调」「调错工具」「参数不合 schema」，不花真钱；再补一小批真实调用看遵守度。现在 `runAgentLoop` 是纯函数、`callModel` 可替换，直接喂脚本化的假模型即可。顺手把「两轮工具后只准一个问句」也做成断言。
+3. ~~**工具选择的离线评测**~~（已完成：离线管路断言 13 条 + 真实跑批 11 条，`npm run eval:tools`；基线与失败项见上面「已完成」）
 
-第 2 项的验收标准：词能存能读、跨会话隔离、重复存不重复、库挂了不影响聊天——前四条单测覆盖，最后一条靠「内存回退 + 工具错误转 observation」。**真库联调仍欠**：拿到 `DATABASE_URL` 后跑一次 `npm run db:migrate`，再存一次、读一次、重复存一次，确认复合唯一键与排序符合预期。
+主线三项都落地了。下一个单元从「其他候选」里挑，建议顺序：生词本界面（把已有能力露出来，最省事）→ pgvector 语义复习（当初选 Postgres 的理由）→ 会话持久化。
+
+第 1 项的验收标准（写进 PR 描述）：工具调用次数与耗时能从 `/api/metrics` 看到；工具失败时用户仍能拿到一句可读回复；单测覆盖「不该调时不调」「工具报错回填」「超出轮数上限停下」。三条都已满足，对应 `agent.loop.spec.ts` 与 `tools.service.spec.ts`。
+
+第 3 项的验收标准：离线断言覆盖「执行、参数解析、未知工具、坏 JSON、缺参数、轮数用尽、生词本闭环」；真实跑批能给出「该调 / 不该调 / 参数」三类判据的通过率，并把失败项定位到具体用例。均已满足，对应 `eval/tool-pipeline.spec.ts` 与 `eval/tool-selection.tools-eval.ts`。
+
+第 2 项遗留的欠账没变：**真库联调仍欠**。拿到 `DATABASE_URL` 后跑一次 `npm run db:migrate`，再存一次、读一次、重复存一次，确认复合唯一键与排序符合预期。
 
 第 1 项的验收标准（写进 PR 描述）：工具调用次数与耗时能从 `/api/metrics` 看到；工具失败时用户仍能拿到一句可读回复；单测覆盖「不该调时不调」「工具报错回填」「超出轮数上限停下」。三条都已满足，对应 `agent.loop.spec.ts` 与 `tools.service.spec.ts`。
 
@@ -158,11 +171,12 @@
 
 ## 验证方式
 
-- 后端单测：`npm run test:server`（语种识别、提示词、会话、文件、健康检查、密钥优先级与错误码、SSE 解析与错误映射、重试分类与预算、限流令牌桶、指标聚合、评测判分器、agent 循环、词表查询）
+- 后端单测：`npm run test:server`（语种识别、提示词、会话、文件、健康检查、密钥优先级与错误码、SSE 解析与错误映射、重试分类与预算、限流令牌桶、指标聚合、评测判分器、agent 循环、词表查询、工具管路）
 - 工具调用：`Invoke-WebRequest -Method Post -Uri http://localhost:3000/api/chat/stream -Body '{"text":"What does look mean?","language":"en"}'`，响应里出现 `event: tool` 且 `outcome: ok` 就说明通了；再问一句闲聊确认没有 `tool` 事件
 - 生词本：同一 `sessionId` 先发 `{"text":"Please save the word 'borrow' with the sentence 'Can I borrow your pen?'"}`，再发 `{"text":"What words have I saved?"}`，第二次应看到 `tool list_vocab outcome=ok` 且回答里只有 borrow；换个 `sessionId` 重发第二句，应变成 `outcome=miss`
 - 数据库：`cd server && npm run db:generate`（无需连库）→ 配好 `DATABASE_URL` 后 `npm run db:migrate` 建表 → `npm run db:studio` 直接看 `vocab_entries`。没配库时**预期**是内存存储，日志里会写明
 - 提示词评测：`npm run eval`（真实调用，需 `server/.env` 配好密钥；详见 `server/eval/README.md`）
+- 工具选择评测：`npm test` 里的 `eval/tool-pipeline.spec.ts` 是免费的管路断言；`npm run eval:tools` 才是真实跑批（比 `npm run eval` 贵，每条至少两轮调用），报告写在 `server/eval/reports/*-tools.json`
 - 前端类型：`cd client && npm run typecheck`（必须带 `-b`；直接 `vue-tsc --noEmit` 因为 tsconfig 是 solution 风格，一个文件都不检查）
 - 文档新鲜度：`npm run check:docs`（落后超过 10 个提交会报错）
 - 新项目初始化清单：`docs/templates/new-project-init.md`（可复制到别的项目）

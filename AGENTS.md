@@ -50,6 +50,7 @@ npm run build             # 两端构建
 npm run test:server       # 后端单测（vitest）
 npm run check:docs        # 检查 docs/status.md 是否落后于当前提交
 npm run eval              # 提示词评测，真实调用模型，需 server/.env 配好密钥
+npm run eval:tools        # 工具选择评测，真实调用，比 eval 更贵（每条至少两轮）
 
 # 前端
 cd client && npm run dev
