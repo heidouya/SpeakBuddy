@@ -10,14 +10,27 @@ export interface ChatMessage {
   text: string
   /** 毫秒时间戳，后续做消息分组或持久化时用得上 */
   createdAt: number
+  /** 这条回复所属的练习语种，译文请求时回传给后端做源语言提示 */
+  language?: LanguageCode
+  /** 懒加载的中文译文；未请求过为 undefined，只存内存 */
+  translation?: string
+  /** 译文请求中 */
+  translating?: boolean
+  /** 译文失败信息，重试时清掉 */
+  translationError?: string
 }
 
-export function createMessage(role: MessageRole, text: string): ChatMessage {
+export function createMessage(
+  role: MessageRole,
+  text: string,
+  language?: LanguageCode,
+): ChatMessage {
   return {
     id: crypto.randomUUID(),
     role,
     text,
     createdAt: Date.now(),
+    language,
   }
 }
 

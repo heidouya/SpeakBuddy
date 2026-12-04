@@ -9,6 +9,7 @@ import LanguageSelect from '@/components/layout/LanguageSelect.vue'
 import type { AsrResult } from '@/services/asr.service'
 import { sendMessage } from '@/services/chat.service'
 import { clearMaterial, uploadMaterial } from '@/services/file.service'
+import { translateReply } from '@/services/translate.service'
 import { ttsProvider } from '@/services/tts.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
 import { createMessage, type ChatMessage } from '@/types/chat'
@@ -121,7 +122,7 @@ async function requestReply(text: string): Promise<void> {
     })
     sessionId.value = response.sessionId
 
-    const reply = createMessage('assistant', response.reply)
+    const reply = createMessage('assistant', response.reply, language.value)
     messages.value.push(reply)
     speak(reply)
   } catch (error) {
@@ -169,6 +170,25 @@ function speak(message: ChatMessage): void {
 /** 手动重播某条回复：即使自动朗读关了也要能再听一遍 */
 function replayReply(message: ChatMessage): void {
   play(message)
+}
+
+/** 点击「译文」才请求中文直译；译文只存这条消息的内存字段，不朗读不高亮 */
+async function requestTranslation(message: ChatMessage): Promise<void> {
+  if (message.translating || message.translation) {
+    return
+  }
+
+  message.translating = true
+  message.translationError = ''
+
+  try {
+    const result = await translateReply({ text: message.text, language: message.language })
+    message.translation = result.translation
+  } catch (error) {
+    message.translationError = error instanceof Error ? error.message : '翻译失败，请稍后再试'
+  } finally {
+    message.translating = false
+  }
 }
 
 function stopSpeaking(): void {
@@ -316,6 +336,7 @@ async function handleClearMaterial(): Promise<void> {
             :speaking-id="speakingMessageId"
             :speaking-sentence="speakingSentence"
             @replay="replayReply"
+            @translate="requestTranslation"
           />
         </div>
 

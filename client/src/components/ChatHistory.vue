@@ -34,7 +34,20 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 手动重播某条 Buddy 回复 */
   replay: [message: ChatMessage]
+  /** 请求某条 Buddy 回复的中文译文（懒加载） */
+  translate: [message: ChatMessage]
 }>()
+
+/** 译文加载后是否展开；默认展开，再次点击收起 */
+const translationOpen = ref<Record<string, boolean>>({})
+
+function toggleTranslation(message: ChatMessage): void {
+  if (message.translation) {
+    translationOpen.value[message.id] = translationOpen.value[message.id] === false
+    return
+  }
+  emit('translate', message)
+}
 
 const scroller = ref<HTMLElement | null>(null)
 
@@ -77,6 +90,19 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
       </p>
       <p v-else class="text">{{ message.text }}</p>
 
+      <p
+        v-if="message.role === 'assistant' && message.translation && translationOpen[message.id] !== false"
+        class="translation"
+      >
+        {{ message.translation }}
+      </p>
+      <p
+        v-if="message.role === 'assistant' && message.translationError"
+        class="translation-error"
+      >
+        {{ message.translationError }}
+      </p>
+
       <div v-if="message.role === 'assistant'" class="bubble-actions">
         <button
           class="replay-btn"
@@ -98,6 +124,24 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
             <path d="M15.5 8.5a5 5 0 0 1 0 7" />
             <path d="M18.5 6a8.5 8.5 0 0 1 0 12" />
           </svg>
+        </button>
+        <button
+          class="translate-btn"
+          type="button"
+          :disabled="message.translating"
+          :title="message.translation ? '收起或展开中文译文' : '查看中文译文'"
+          :aria-label="`查看这条回复的中文译文`"
+          @click="toggleTranslation(message)"
+        >
+          {{
+            message.translating
+              ? '翻译中…'
+              : message.translation && translationOpen[message.id] === false
+                ? '译文'
+                : message.translation
+                  ? '收起译文'
+                  : '译文'
+          }}
         </button>
       </div>
     </div>
@@ -200,6 +244,41 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
 .replay-btn svg {
   width: 16px;
   height: 16px;
+}
+
+.translation {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.translation-error {
+  font-size: 12px;
+  color: var(--color-danger);
+}
+
+.translate-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-faint);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.translate-btn:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  color: var(--color-primary);
+}
+
+.translate-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .text {

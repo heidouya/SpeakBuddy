@@ -5,6 +5,8 @@ import { SessionService } from '../session/session.service.js';
 import type { ChatSession } from '../session/session.types.js';
 import { buildChatMessages } from './chat.prompt.js';
 import type { SendMessageDto } from './dto/send-message.dto.js';
+import type { TranslateDto } from './dto/translate.dto.js';
+import { buildTranslateMessages } from './translate.prompt.js';
 
 export interface SendMessageResult {
   sessionId: string;
@@ -35,6 +37,13 @@ export class ChatService {
     this.sessions.appendTurn(session.id, 'assistant', reply);
 
     return { sessionId: session.id, reply };
+  }
+
+  /** 直译一条 Buddy 回复成中文；不写会话历史，失败也不影响对话上下文 */
+  async translateReply(dto: TranslateDto): Promise<{ translation: string }> {
+    const messages = buildTranslateMessages(dto.text, dto.language);
+    const translation = await this.llm.chat(messages, { temperature: 0.2 });
+    return { translation };
   }
 
   /** 供后续「重新开始练习」使用，当前前端还没调用 */
