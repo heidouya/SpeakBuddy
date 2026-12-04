@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { EmbeddingService } from '../vocab/embedding.service.js';
 import { VOCAB_STORE } from '../vocab/vocab.tokens.js';
-import type { VocabStore } from '../vocab/vocab.types.js';
+import type { VocabRecord, VocabStore } from '../vocab/vocab.types.js';
 import type { AgentTool, ToolContext, ToolResult } from './tools.types.js';
 
 /** 一次最多带多少条回来：全量倒给模型既贵又没必要，复习通常只挑几条 */
@@ -22,7 +23,7 @@ export class ListVocabTool implements AgentTool {
     function: {
       name: 'list_vocab',
       description:
-        '读出学习者的生词本里存过的词和出处句子。当学习者说「复习一下」「我存了哪些词」「上次记的词呢」时先调用它，再挑几个带进对话。',
+        '读出学习者的生词本里存过的词和出处句子。当学习者说「复习一下」「我存了哪些词」「上次记的词呢」时先调用它，再挑几个带进对话。如果他说的是某个话题或场景（例如「练练点咖啡的词」），把那个话题填进 topic。',
       parameters: {
         type: 'object',
         properties: {
@@ -30,17 +31,29 @@ export class ListVocabTool implements AgentTool {
             type: 'number',
             description: `最多返回几条，默认 ${DEFAULT_LIMIT}，上限 ${MAX_LIMIT}`,
           },
+          topic: {
+            type: 'string',
+            description:
+              '想复习的话题或场景，用学习者原话里的说法（如「点咖啡」「工作汇报」）。填了就按语义挑最相关的词条；不填就按最近保存取。',
+          },
         },
         additionalProperties: false,
       },
     },
   };
 
-  constructor(@Inject(VOCAB_STORE) private readonly store: VocabStore) {}
+  constructor(
+    @Inject(VOCAB_STORE) private readonly store: VocabStore,
+    private readonly embedder: EmbeddingService,
+  ) {}
 
   async execute(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
     const limit = clampLimit(args.limit);
-    const records = await this.store.list(context.sessionId, limit);
+    const topic = typeof args.topic === 'string' ? args.topic.trim().slice(0, 200) : '';
+
+    // 传了话题就先试语义：这条路走不通（没配向量服务、没嵌过、库没装 pgvector）再按时间取
+    const semantic = topic ? await this.trySemantic(context.sessionId, topic, limit) : null;
+    const records = semantic ?? (await this.store.list(context.sessionId, limit));
 
     if (records.length === 0) {
       return {
@@ -56,6 +69,8 @@ export class ListVocabTool implements AgentTool {
       outcome: 'ok',
       content: JSON.stringify({
         count: records.length,
+        matchedBy: semantic ? 'topic' : 'recent',
+        ...(topic && !semantic ? { topicNote: '这次没能按话题挑，给的是最近保存的词。' } : {}),
         entries: records.map((record) => ({
           word: record.word,
           language: record.language,
@@ -64,6 +79,31 @@ export class ListVocabTool implements AgentTool {
         })),
       }),
     };
+  }
+
+  /** 语义检索；任何一环不可用都返回 null，交给「按时间取」 */
+  private async trySemantic(
+    sessionId: string,
+    topic: string,
+    limit: number,
+  ): Promise<VocabRecord[] | null> {
+    if (!this.store.supportsSemantic || !this.embedder.available) {
+      return null;
+    }
+
+    try {
+      const vector = await this.embedder.embed(topic);
+      if (!vector) {
+        return null;
+      }
+
+      const records = await this.store.search(sessionId, vector, limit);
+      // 搜到 0 条说明这些词还没嵌过向量，退回按时间取更有用
+      return records.length > 0 ? records : null;
+    } catch {
+      // 库没装 pgvector、SQL 报错之类：语义只是增强，不能把「复习」整个弄挂
+      return null;
+    }
   }
 }
 

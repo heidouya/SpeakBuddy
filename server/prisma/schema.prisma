@@ -22,6 +22,13 @@ model VocabEntry {
   source    String?
   createdAt DateTime @default(now()) @map("created_at")
 
+  /// 词的向量（pgvector）。维度要和 EMBEDDING_DIMENSIONS 一致；
+  /// Prisma 不支持读写 Unsupported 列，所以向量走原始 SQL（见 prisma-vocab.store.ts）。
+  /// 建表前要先 `CREATE EXTENSION IF NOT EXISTS vector;`，索引单独建：
+  ///   CREATE INDEX vocab_entry_embedding_idx ON vocab_entries
+  ///     USING hnsw (embedding vector_cosine_ops);
+  embedding Unsupported("vector(1024)")?
+
   // 同一个会话里同一个词只存一条：模型重复说「记一下 look」不该堆出十条
   @@unique([sessionId, word, language], map: "vocab_entry_session_word_key")
   @@index([sessionId, createdAt], map: "vocab_entry_session_created_idx")

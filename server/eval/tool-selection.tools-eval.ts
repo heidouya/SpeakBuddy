@@ -30,6 +30,7 @@ import { ListVocabTool } from '../src/modules/tools/list-vocab.tool.js';
 import { LookupWordTool } from '../src/modules/tools/lookup-word.tool.js';
 import { SaveVocabTool } from '../src/modules/tools/save-vocab.tool.js';
 import { ToolsService } from '../src/modules/tools/tools.service.js';
+import { EmbeddingService } from '../src/modules/vocab/embedding.service.js';
 import { MemoryVocabStore } from '../src/modules/vocab/memory-vocab.store.js';
 import { CHECK_LABELS, runChecks } from './judge.js';
 import { TOOL_CASES, toolCaseSummary, type ToolCase } from './tool-cases.js';
@@ -300,10 +301,12 @@ describe('工具选择评测', () => {
       }
 
       const store = new MemoryVocabStore();
+      // 用真实的 EmbeddingService：配了向量服务就顺手验证语义那条路，没配就退回按时间
+      const embedder = new EmbeddingService(configStub);
       const tools = new ToolsService(
         new LookupWordTool(),
-        new SaveVocabTool(store),
-        new ListVocabTool(store),
+        new SaveVocabTool(store, embedder),
+        new ListVocabTool(store, embedder),
         metrics,
       );
 

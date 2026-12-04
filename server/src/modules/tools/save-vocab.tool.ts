@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { EmbeddingService } from '../vocab/embedding.service.js';
 import { VOCAB_STORE } from '../vocab/vocab.tokens.js';
 import type { VocabStore } from '../vocab/vocab.types.js';
 import type { AgentTool, ToolContext, ToolResult } from './tools.types.js';
@@ -42,7 +43,10 @@ export class SaveVocabTool implements AgentTool {
     },
   };
 
-  constructor(@Inject(VOCAB_STORE) private readonly store: VocabStore) {}
+  constructor(
+    @Inject(VOCAB_STORE) private readonly store: VocabStore,
+    private readonly embedder: EmbeddingService,
+  ) {}
 
   async execute(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
     const word = readText(args.word, MAX_WORD_CHARS);
@@ -75,6 +79,8 @@ export class SaveVocabTool implements AgentTool {
       language: context.language,
       sentence,
       source: readText(args.source, 80) || null,
+      // 词和句子一起送去向量化：只嵌词，「在什么场景下用过」就丢了
+      embedding: await this.embedder.embed(`${word}. ${sentence}`),
     });
 
     return {
@@ -84,6 +90,7 @@ export class SaveVocabTool implements AgentTool {
         word: record.word,
         sentence: record.sentence,
         storedIn: this.store.kind,
+        semantic: Boolean(this.store.supportsSemantic && this.embedder.available),
       }),
     };
   }

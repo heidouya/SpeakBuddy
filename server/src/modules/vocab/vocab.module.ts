@@ -1,5 +1,6 @@
 import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EmbeddingService } from './embedding.service.js';
 import { MemoryVocabStore } from './memory-vocab.store.js';
 import { PrismaVocabStore } from './prisma-vocab.store.js';
 import { PrismaService } from './prisma.service.js';
@@ -17,6 +18,7 @@ import type { VocabStore } from './vocab.types.js';
   controllers: [VocabController],
   providers: [
     PrismaService,
+    EmbeddingService,
     {
       provide: VOCAB_STORE,
       inject: [ConfigService, PrismaService],
@@ -35,6 +37,6 @@ import type { VocabStore } from './vocab.types.js';
       },
     },
   ],
-  exports: [VOCAB_STORE],
+  exports: [VOCAB_STORE, EmbeddingService],
 })
 export class VocabModule {}

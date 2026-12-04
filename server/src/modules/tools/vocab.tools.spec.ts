@@ -1,3 +1,4 @@
+import type { EmbeddingService } from '../vocab/embedding.service.js';
 import { MemoryVocabStore } from '../vocab/memory-vocab.store.js';
 import { ListVocabTool } from './list-vocab.tool.js';
 import { SaveVocabTool } from './save-vocab.tool.js';
@@ -5,9 +6,20 @@ import type { ToolContext } from './tools.types.js';
 
 const context: ToolContext = { language: 'en', sessionId: 's-1' };
 
-function create(): { save: SaveVocabTool; list: ListVocabTool; store: MemoryVocabStore } {
+/** 没配向量服务时的替身：和真实现一样，available=false、embed 返回 null */
+const noEmbedder = { available: false, embed: async () => null } as unknown as EmbeddingService;
+
+function create(embedder: EmbeddingService = noEmbedder): {
+  save: SaveVocabTool;
+  list: ListVocabTool;
+  store: MemoryVocabStore;
+} {
   const store = new MemoryVocabStore();
-  return { save: new SaveVocabTool(store), list: new ListVocabTool(store), store };
+  return {
+    save: new SaveVocabTool(store, embedder),
+    list: new ListVocabTool(store, embedder),
+    store,
+  };
 }
 
 describe('save_vocab', () => {
@@ -116,5 +128,92 @@ describe('list_vocab', () => {
 
     const other = await list.execute({}, { ...context, sessionId: 's-2' });
     expect(JSON.parse(other.content)).toMatchObject({ count: 0 });
+  });
+
+  describe('按话题复习（语义检索）', () => {
+    /** 极简替身：含 coffee 的词往一个方向，其余往另一个方向，余弦差距明显 */
+    const semanticEmbedder = {
+      available: true,
+      embed: async (text: string) =>
+        /coffee|latte|点咖啡|咖啡/.test(text) ? [1, 0, 0] : [0, 1, 0],
+    } as unknown as EmbeddingService;
+
+    it('传 topic 时按相似度挑，而不是按时间', async () => {
+      const { save, list } = create(semanticEmbedder);
+      await save.execute({ word: 'report', sentence: 'I need to write the report.' }, context);
+      await save.execute({ word: 'latte', sentence: 'Could I get a latte?' }, context);
+
+      const result = await list.execute({ topic: '点咖啡' }, context);
+      const payload = JSON.parse(result.content) as {
+        matchedBy: string;
+        entries: Array<{ word: string }>;
+      };
+
+      expect(payload.matchedBy).toBe('topic');
+      expect(payload.entries[0].word).toBe('latte');
+      expect(payload.entries.map((entry) => entry.word)).toContain('report');
+    });
+
+    it('词条没嵌过向量时平静退回按时间取，并说明原因', async () => {
+      const { list } = create(semanticEmbedder);
+      const store = new MemoryVocabStore();
+      // 绕过 save_vocab 直接写入，模拟「配向量服务之前存的词」
+      await store.save({
+        sessionId: 's-1',
+        word: 'legacy',
+        language: 'en',
+        sentence: 'Saved before embeddings existed.',
+      });
+      const tool = new ListVocabTool(store, semanticEmbedder);
+
+      const payload = JSON.parse((await tool.execute({ topic: '点咖啡' }, context)).content) as {
+        matchedBy: string;
+        topicNote?: string;
+        count: number;
+      };
+
+      expect(payload.matchedBy).toBe('recent');
+      expect(payload.topicNote).toContain('没能按话题挑');
+      expect(payload.count).toBe(1);
+      expect(await list.execute({}, context)).toBeTruthy();
+    });
+
+    it('没配向量服务时忽略 topic，退回按时间取', async () => {
+      const { save, list } = create();
+      await save.execute({ word: 'look', sentence: 'You look tired.' }, context);
+
+      const payload = JSON.parse((await list.execute({ topic: '随便' }, context)).content) as {
+        matchedBy: string;
+      };
+      expect(payload.matchedBy).toBe('recent');
+    });
+
+    it('检索本身炸了（比如库没装 pgvector）也只是退回按时间取', async () => {
+      const store = new MemoryVocabStore();
+      await store.save({
+        sessionId: 's-1',
+        word: 'look',
+        language: 'en',
+        sentence: 'You look tired.',
+        embedding: [1, 0, 0],
+      });
+      const brokenStore = Object.create(store) as MemoryVocabStore;
+      Object.defineProperty(brokenStore, 'search', {
+        value: async () => {
+          throw new Error('operator does not exist: vector <=> text');
+        },
+      });
+
+      const tool = new ListVocabTool(brokenStore, semanticEmbedder);
+      const payload = JSON.parse((await tool.execute({ topic: '点咖啡' }, context)).content) as {
+        matchedBy: string;
+        topicNote?: string;
+        count: number;
+      };
+
+      expect(payload.matchedBy).toBe('recent');
+      expect(payload.topicNote).toContain('没能按话题挑');
+      expect(payload.count).toBe(1);
+    });
   });
 });

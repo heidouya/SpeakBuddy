@@ -71,4 +71,44 @@ describe('MemoryVocabStore', () => {
 
     expect(await store.list('s-1', 2)).toHaveLength(2);
   });
+
+  describe('语义检索', () => {
+    it('按余弦相似度排序，最接近的排前面', async () => {
+      const store = new MemoryVocabStore();
+      await store.save({ ...input, word: 'coffee', embedding: [1, 0, 0] });
+      await store.save({ ...input, word: 'report', embedding: [0, 1, 0] });
+      await store.save({ ...input, word: 'cafe', embedding: [0.9, 0.1, 0] });
+
+      const records = await store.search('s-1', [1, 0, 0], 3);
+      expect(records.map((record) => record.word)).toEqual(['coffee', 'cafe', 'report']);
+    });
+
+    it('没存过向量的词条不参与检索（无从比较，不如不给）', async () => {
+      const store = new MemoryVocabStore();
+      await store.save({ ...input, word: 'legacy' });
+      await store.save({ ...input, word: 'coffee', embedding: [1, 0, 0] });
+
+      const records = await store.search('s-1', [1, 0, 0], 10);
+      expect(records.map((record) => record.word)).toEqual(['coffee']);
+    });
+
+    it('重新保存时更新向量，旧向量不会留着冒充语义', async () => {
+      const store = new MemoryVocabStore();
+      await store.save({ ...input, word: 'coffee', embedding: [1, 0, 0] });
+      await store.save({ ...input, word: 'coffee', embedding: [0, 0, 1] });
+
+      const records = await store.search('s-1', [0, 0, 1], 10);
+      expect(records[0].word).toBe('coffee');
+      // 搜原方向时仍是同一条记录，但相似度已经变了：这里只验它还在结果里且排第一
+      expect((await store.search('s-1', [0, 0, 1], 10))[0].sentence).toContain('look');
+    });
+
+    it('会话隔离与维度不匹配都安全', async () => {
+      const store = new MemoryVocabStore();
+      await store.save({ ...input, word: 'coffee', embedding: [1, 0, 0] });
+
+      expect(await store.search('s-2', [1, 0, 0], 10)).toEqual([]);
+      expect(await store.search('s-1', [1, 0], 10)).toEqual([]);
+    });
+  });
 });

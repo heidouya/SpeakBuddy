@@ -15,9 +15,13 @@ import { ListVocabTool } from '../src/modules/tools/list-vocab.tool.js';
 import { LookupWordTool } from '../src/modules/tools/lookup-word.tool.js';
 import { SaveVocabTool } from '../src/modules/tools/save-vocab.tool.js';
 import { ToolsService } from '../src/modules/tools/tools.service.js';
+import type { EmbeddingService } from '../src/modules/vocab/embedding.service.js';
 import { MemoryVocabStore } from '../src/modules/vocab/memory-vocab.store.js';
 import { TOOL_CASES } from './tool-cases.js';
 import { judgeToolRun, type ToolCallRecord } from './tool-judge.js';
+
+/** 没配向量服务时的替身：和真实现一样，available=false、embed 返回 null */
+const noEmbedder = { available: false, embed: async () => null } as unknown as EmbeddingService;
 
 /** 假模型的一轮：说一段话，或者要几个工具（两者都不会同时出现，和真实现一致） */
 type ScriptedTurn = { text?: string; calls?: Array<{ name: string; arguments: unknown }> };
@@ -43,8 +47,8 @@ async function runScript(
   const store = options.store ?? new MemoryVocabStore();
   const tools = new ToolsService(
     new LookupWordTool(),
-    new SaveVocabTool(store),
-    new ListVocabTool(store),
+    new SaveVocabTool(store, noEmbedder),
+    new ListVocabTool(store, noEmbedder),
     metrics,
   );
 

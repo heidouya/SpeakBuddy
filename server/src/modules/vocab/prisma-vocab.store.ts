@@ -29,9 +29,14 @@ function toRecord(row: VocabRow): VocabRecord {
  *
  * 去重靠 `vocab_entries` 上的复合唯一约束（session_id + word + language），
  * 保存走 upsert：重复说「记一下 look」不会堆出十条，只会把出处更新成新的那句。
+ *
+ * 向量列在 schema 里是 `Unsupported("vector(1024)")`——Prisma 不让读写这种列，
+ * 所以向量单独走两条原始 SQL：写入是 UPDATE，检索是按 `<=>` 排序。
  */
 export class PrismaVocabStore implements VocabStore {
   readonly kind = 'postgres' as const;
+  /** 存过向量就能查；库没装 pgvector 时 search 会抛错，由调用方退回按时间取 */
+  readonly supportsSemantic = true;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -59,6 +64,19 @@ export class PrismaVocabStore implements VocabStore {
       },
     });
 
+    if (input.embedding?.length) {
+      // 维度不对就算了：写进去只会让这一列变成脏数据，宁可这条词条只能按时间被取到
+      try {
+        await this.prisma.client.$executeRaw`
+          UPDATE vocab_entries
+          SET embedding = ${toVectorLiteral(input.embedding)}::vector
+          WHERE id = ${row.id}::uuid
+        `;
+      } catch {
+        // 库没装 pgvector（或维度与列定义不一致）时 update 会失败，不影响词条本身
+      }
+    }
+
     return toRecord(row);
   }
 
@@ -71,4 +89,29 @@ export class PrismaVocabStore implements VocabStore {
 
     return rows.map(toRecord);
   }
+
+  async search(sessionId: string, embedding: number[], limit: number): Promise<VocabRecord[]> {
+    const vector = toVectorLiteral(embedding);
+    // 只取存过向量的行：没存过的词条跟「话题有多相关」无从比较
+    const rows = await this.prisma.client.$queryRaw<VocabRow[]>`
+      SELECT id,
+             session_id AS "sessionId",
+             word,
+             language,
+             sentence,
+             source,
+             created_at AS "createdAt"
+      FROM vocab_entries
+      WHERE session_id = ${sessionId} AND embedding IS NOT NULL
+      ORDER BY embedding <=> ${vector}::vector
+      LIMIT ${limit}
+    `;
+
+    return rows.map(toRecord);
+  }
+}
+
+/** pgvector 的字面量格式：`[0.1,0.2,…]`。用字符串拼是唯一办法，参数化会把列表当数组 */
+function toVectorLiteral(vector: number[]): string {
+  return `[${vector.join(',')}]`;
 }

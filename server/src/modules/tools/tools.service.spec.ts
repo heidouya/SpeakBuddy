@@ -1,5 +1,6 @@
 import type { LlmToolCall } from '../llm/llm.types.js';
 import { MetricsService } from '../metrics/metrics.service.js';
+import type { EmbeddingService } from '../vocab/embedding.service.js';
 import { MemoryVocabStore } from '../vocab/memory-vocab.store.js';
 import { ListVocabTool } from './list-vocab.tool.js';
 import { LookupWordTool } from './lookup-word.tool.js';
@@ -8,6 +9,9 @@ import { ToolsService } from './tools.service.js';
 import type { AgentTool, ToolContext } from './tools.types.js';
 
 const context: ToolContext = { language: 'en', sessionId: 's-1' };
+
+/** 没配向量服务时的替身 */
+const noEmbedder = { available: false, embed: async () => null } as unknown as EmbeddingService;
 
 function create(extraTools: AgentTool[] = []): {
   service: ToolsService;
@@ -18,8 +22,8 @@ function create(extraTools: AgentTool[] = []): {
   const store = new MemoryVocabStore();
   const service = new ToolsService(
     new LookupWordTool(),
-    new SaveVocabTool(store),
-    new ListVocabTool(store),
+    new SaveVocabTool(store, noEmbedder),
+    new ListVocabTool(store, noEmbedder),
     metrics,
   );
 

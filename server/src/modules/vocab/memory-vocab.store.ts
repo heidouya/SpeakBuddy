@@ -13,8 +13,12 @@ const MAX_PER_SESSION = 200;
  */
 export class MemoryVocabStore implements VocabStore {
   readonly kind = 'memory' as const;
+  /** 内存版一定能算余弦：向量就存在进程里，不需要 pgvector */
+  readonly supportsSemantic = true;
 
   private readonly bySession = new Map<string, Map<string, VocabRecord>>();
+  /** 词条 id → 向量；单独一张表是为了让 VocabRecord 保持「可以原样返回给前端」的干净形状 */
+  private readonly vectors = new Map<string, number[]>();
 
   async save(input: SaveVocabInput): Promise<VocabRecord> {
     const key = dedupeKey(input.language, input.word);
@@ -34,6 +38,12 @@ export class MemoryVocabStore implements VocabStore {
     };
 
     session.set(key, record);
+    if (input.embedding?.length) {
+      this.vectors.set(record.id, [...input.embedding]);
+    } else {
+      // 这次没算出向量，就不能留着旧向量冒充「这条词的语义」——出处句子可能已经换了
+      this.vectors.delete(record.id);
+    }
 
     // 超上限就丢最早那条；Map 保持插入顺序，但更新会保留原位置，所以按时间排序后再删
     if (session.size > MAX_PER_SESSION) {
@@ -64,6 +74,42 @@ export class MemoryVocabStore implements VocabStore {
       )
       .slice(0, limit)
       .map((item) => item.record);
+  }
+
+  async search(sessionId: string, embedding: number[], limit: number): Promise<VocabRecord[]> {
+    const session = this.bySession.get(sessionId);
+    if (!session) {
+      return [];
+    }
+
+    return [...session.values()]
+      .map((record) => ({ record, score: this.similarity(record.id, embedding) }))
+      .filter((item) => item.score !== null)
+      .sort((a, b) => (b.score as number) - (a.score as number))
+      .slice(0, limit)
+      .map((item) => item.record);
+  }
+
+  /** 余弦相似度；没有向量或维度对不上就返回 null，由调用方过滤掉 */
+  private similarity(id: string, query: number[]): number | null {
+    const vector = this.vectors.get(id);
+    if (!vector || vector.length !== query.length) {
+      return null;
+    }
+
+    let dot = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let index = 0; index < vector.length; index += 1) {
+      dot += vector[index] * query[index];
+      normA += vector[index] * vector[index];
+      normB += query[index] * query[index];
+    }
+
+    if (normA === 0 || normB === 0) {
+      return null;
+    }
+    return dot / (Math.sqrt(normA) * Math.sqrt(normB));
   }
 }
 
