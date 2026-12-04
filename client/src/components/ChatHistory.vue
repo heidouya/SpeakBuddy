@@ -67,7 +67,7 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
 <template>
   <div ref="scroller" class="chat-history">
     <p v-if="messages.length === 0 && !interim" class="empty">
-      说点什么开始吧，比如「{{ findLanguage(props.language).example }}」
+      请用{{ findLanguage(props.language).label }}说点什么，比如「{{ findLanguage(props.language).example }}」
     </p>
 
     <div

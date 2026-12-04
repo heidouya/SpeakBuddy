@@ -336,7 +336,7 @@ function toggleAutoSpeak(): void {
   }
 }
 
-/** 切换语种：不打断已有对话，只是接下来换语言练；先确认设备有没有对应语音包 */
+/** 切换语种：不打断已有对话，只是接下来换语言练；页头的选择器已经写明语种，成功不再提示 */
 async function changeLanguage(value: LanguageCode): Promise<void> {
   if (value === language.value) {
     return
@@ -346,16 +346,13 @@ async function changeLanguage(value: LanguageCode): Promise<void> {
   language.value = value
   window.localStorage.setItem(LANGUAGE_STORAGE_KEY, value)
 
+  // 只有「设备没有对应语音包」这种用户看不出来的情况才提示
   const option = findLanguage(value)
   const available = await ttsProvider.hasVoice(value)
-  if (!available) {
-    languageNotice.value = autoSpeak.value
+  languageNotice.value =
+    !available && autoSpeak.value
       ? `当前设备没有安装${option.label}语音包，回复只会显示文字`
       : ''
-    return
-  }
-
-  languageNotice.value = `已切换到${option.label}，接下来用${option.label}练习`
 }
 
 // 离开页面时一定要停掉，否则语音会继续念
