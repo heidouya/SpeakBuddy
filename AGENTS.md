@@ -83,3 +83,7 @@ cd server && npx vitest run
 ## 不该进仓库的东西
 
 `.env` 与任何密钥、会话原始记录、截图、临时验证脚本、`testdata/` 素材。个人备忘放 `.local/`（已忽略）。
+
+## 开新项目时
+
+文档怎么起、跟 AI 怎么说的可复制清单见 `docs/templates/new-project-init.md`，不在这里重复。

@@ -43,5 +43,6 @@
 - 后端单测：`npm run test:server`（语种识别、提示词、会话、文件、健康检查）
 - 前端类型：`cd client && npx vue-tsc --noEmit`
 - 文档新鲜度：`npm run check:docs`（落后超过 10 个提交会报错）
+- 新项目初始化清单：`docs/templates/new-project-init.md`（可复制到别的项目）
 - 真实对话：`server/.env` 配好 `LLM_API_KEY` 后直接调接口或页面说话
 - 无界面验证：CDP 驱动 Edge 无头实例，注入文件、读 DOM 文案、截图
