@@ -359,6 +359,150 @@ describe('LlmService 的重试与预算', () => {
   });
 });
 
+describe('LlmService 的工具调用', () => {
+  async function collectEvents(
+    stream: AsyncGenerator<import('./llm.types.js').LlmStreamEvent>,
+  ): Promise<import('./llm.types.js').LlmStreamEvent[]> {
+    const out: import('./llm.types.js').LlmStreamEvent[] = [];
+    for await (const event of stream) {
+      out.push(event);
+    }
+    return out;
+  }
+
+  function toolLine(partial: unknown): string {
+    return `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [partial] } }] })}\n\n`;
+  }
+
+  it('把分片给的 tool_calls 拼成完整调用，参数碎成三块也能拼回来', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sseResponse([
+          toolLine({ index: 0, id: 'call_a', function: { name: 'lookup_word', arguments: '{"wo' } }),
+          toolLine({ index: 0, function: { arguments: 'rd":' } }),
+          toolLine({ index: 0, function: { arguments: '"look"}' } }),
+          'data: [DONE]\n\n',
+        ]),
+      ),
+    );
+
+    const service = createService({ LLM_API_KEY: 'sk-server-123456' });
+    const events = await collectEvents(
+      service.streamTurn([{ role: 'user', content: 'what does look mean?' }], {
+        tools: [
+          {
+            type: 'function',
+            function: { name: 'lookup_word', description: '查词', parameters: { type: 'object' } },
+          },
+        ],
+      }),
+    );
+
+    expect(events).toEqual([
+      {
+        type: 'tool-calls',
+        calls: [{ id: 'call_a', name: 'lookup_word', arguments: '{"word":"look"}' }],
+      },
+    ]);
+  });
+
+  it('两个并行工具调用按 index 分开攒', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sseResponse([
+          toolLine({ index: 0, id: 'call_a', function: { name: 'lookup_word', arguments: '{}' } }),
+          toolLine({ index: 1, id: 'call_b', function: { name: 'lookup_word', arguments: '{}' } }),
+          'data: [DONE]\n\n',
+        ]),
+      ),
+    );
+
+    const service = createService({ LLM_API_KEY: 'sk-server-123456' });
+    const events = await collectEvents(service.streamTurn([{ role: 'user', content: 'hi' }]));
+    const toolEvent = events.find((event) => event.type === 'tool-calls');
+
+    expect(toolEvent?.type === 'tool-calls' && toolEvent.calls.map((call) => call.id)).toEqual([
+      'call_a',
+      'call_b',
+    ]);
+  });
+
+  it('请求体带上 tools，tool 消息按协议序列化', async () => {
+    const fetchMock = vi.fn(async () => sseResponse([deltaLine('ok'), 'data: [DONE]\n\n']));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService({ LLM_API_KEY: 'sk-server-123456' });
+    await collectEvents(
+      service.streamTurn(
+        [
+          { role: 'user', content: 'what does look mean?' },
+          {
+            role: 'assistant',
+            content: '',
+            toolCalls: [{ id: 'call_a', name: 'lookup_word', arguments: '{"word":"look"}' }],
+          },
+          { role: 'tool', toolCallId: 'call_a', content: '{"word":"look","meanings":["看"]}' },
+        ],
+        {
+          tools: [
+            {
+              type: 'function',
+              function: { name: 'lookup_word', description: '查词', parameters: { type: 'object' } },
+            },
+          ],
+        },
+      ),
+    );
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as {
+      tools?: Array<{ function: { name: string } }>;
+      tool_choice?: string;
+      messages: Array<Record<string, unknown>>;
+    };
+
+    expect(body.tools?.[0].function.name).toBe('lookup_word');
+    expect(body.tool_choice).toBe('auto');
+    // 只调工具不说话时 content 得是 null，空串会被某些厂商当成空回复
+    expect(body.messages[1]).toMatchObject({
+      role: 'assistant',
+      content: null,
+      tool_calls: [{ id: 'call_a', type: 'function', function: { name: 'lookup_word' } }],
+    });
+    expect(body.messages[2]).toMatchObject({ role: 'tool', tool_call_id: 'call_a' });
+  });
+
+  it('chatStream 只吐文本，工具事件不会漏进来', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sseResponse([
+          toolLine({ index: 0, id: 'call_a', function: { name: 'lookup_word', arguments: '{}' } }),
+          'data: [DONE]\n\n',
+        ]),
+      ),
+    );
+
+    const service = createService({ LLM_API_KEY: 'sk-server-123456' });
+    const chunks = await collect(service.chatStream([{ role: 'user', content: 'hi' }]));
+
+    expect(chunks).toEqual([]);
+  });
+
+  it('不带工具时请求体里没有 tools 字段', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService({ LLM_API_KEY: 'sk-server-123456' });
+    await collect(service.chatStream([{ role: 'user', content: 'hi' }]));
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).tools).toBeUndefined();
+  });
+});
+
 describe('LlmService 的跨厂商回退', () => {
   /** 主厂商 deepseek + 回退 moonshot，用来观察「换了家」 */
   const chainEnv = {

@@ -27,6 +27,25 @@ export interface LlmLatencySummary {
   max: number
 }
 
+export type ToolCallOutcome = 'ok' | 'miss' | 'error'
+
+export interface ToolCallTrace {
+  at: number
+  tool: string
+  outcome: ToolCallOutcome
+  ms: number
+  code?: string
+}
+
+/** agent 循环里工具被调了多少次、成没成、花多久 */
+export interface ToolMetricsSummary {
+  total: number
+  byOutcome: Record<ToolCallOutcome, number>
+  byTool: Record<string, number>
+  latency: LlmLatencySummary
+  recent: ToolCallTrace[]
+}
+
 export interface LlmMetricsSnapshot {
   startedAt: number
   at: number
@@ -41,5 +60,6 @@ export interface LlmMetricsSnapshot {
     firstToken: LlmLatencySummary
     total: LlmLatencySummary
   }
+  tools: ToolMetricsSummary
   recent: LlmCallTrace[]
 }

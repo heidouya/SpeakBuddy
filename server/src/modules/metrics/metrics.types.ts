@@ -39,6 +39,32 @@ export interface LlmLatencySummary {
   max: number;
 }
 
+/** 一次工具调用的结局：正常返回、查不到（不算错）、抛异常 */
+export type ToolCallOutcome = 'ok' | 'miss' | 'error';
+
+/**
+ * 一次工具调用的流水。
+ * 和模型调用一样只记工程事实：工具名、结局、耗时，不记参数与返回正文——
+ * 生词本里会出现学习者自己说的话，那些不该从指标接口漏出去。
+ */
+export interface ToolCallTrace {
+  at: number;
+  tool: string;
+  outcome: ToolCallOutcome;
+  ms: number;
+  /** 机器可读的失败原因，例如 unknown_tool / bad_arguments / timeout */
+  code?: string;
+}
+
+export interface ToolMetricsSummary {
+  total: number;
+  byOutcome: Record<ToolCallOutcome, number>;
+  /** 每个工具被调了几次，看得出模型偏好哪个 */
+  byTool: Record<string, number>;
+  latency: LlmLatencySummary;
+  recent: ToolCallTrace[];
+}
+
 export interface LlmMetricsSnapshot {
   /** 从进程启动到现在 */
   startedAt: number;
@@ -58,6 +84,8 @@ export interface LlmMetricsSnapshot {
     firstToken: LlmLatencySummary;
     total: LlmLatencySummary;
   };
+  /** 工具调用的次数、结局与耗时；没调过工具时全零 */
+  tools: ToolMetricsSummary;
   /** 最近若干条流水，从旧到新 */
   recent: LlmCallTrace[];
 }

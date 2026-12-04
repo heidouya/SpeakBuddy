@@ -5,12 +5,18 @@ import type {
   LlmCallTrace,
   LlmLatencySummary,
   LlmMetricsSnapshot,
+  ToolCallOutcome,
+  ToolCallTrace,
+  ToolMetricsSummary,
 } from './metrics.types.js';
 
 /** 内存里留多少条流水；够定位「刚才发生了什么」，又不至于把进程吃胖 */
 const MAX_TRACES = 200;
 /** 接口默认回吐最近多少条 */
 const RECENT_SIZE = 20;
+/** 工具调用比模型调用便宜得多，留少一点也够看 */
+const MAX_TOOL_TRACES = 100;
+const RECENT_TOOL_SIZE = 10;
 
 /**
  * 极简的可观测性：进程内环形缓冲 + 聚合快照。
@@ -23,6 +29,7 @@ const RECENT_SIZE = 20;
 export class MetricsService {
   private readonly startedAt = Date.now();
   private traces: LlmCallTrace[] = [];
+  private toolTraces: ToolCallTrace[] = [];
   /** 被限流拦掉的请求数，单独计数：它没有发起模型调用，不该混进 byCode */
   private rateLimited = 0;
 
@@ -30,6 +37,14 @@ export class MetricsService {
     this.traces.push(trace);
     if (this.traces.length > MAX_TRACES) {
       this.traces.shift();
+    }
+  }
+
+  /** 每次工具执行完调一次，由工具注册表统一记账 */
+  recordTool(trace: ToolCallTrace): void {
+    this.toolTraces.push(trace);
+    if (this.toolTraces.length > MAX_TOOL_TRACES) {
+      this.toolTraces.shift();
     }
   }
 
@@ -41,6 +56,7 @@ export class MetricsService {
   /** 清空统计，测试与「重置」按钮用 */
   reset(): void {
     this.traces = [];
+    this.toolTraces = [];
     this.rateLimited = 0;
   }
 
@@ -84,7 +100,28 @@ export class MetricsService {
         firstToken: summarize(traces.map((trace) => trace.firstTokenMs)),
         total: summarize(traces.map((trace) => trace.totalMs)),
       },
+      tools: this.toolSummary(),
       recent: traces.slice(-RECENT_SIZE),
+    };
+  }
+
+  /** 工具那一段的聚合：次数、结局、每个工具各调了多少次、耗时分位 */
+  private toolSummary(): ToolMetricsSummary {
+    const traces = this.toolTraces;
+    const byOutcome: Record<ToolCallOutcome, number> = { ok: 0, miss: 0, error: 0 };
+    const byTool: Record<string, number> = {};
+
+    for (const trace of traces) {
+      byOutcome[trace.outcome] += 1;
+      byTool[trace.tool] = (byTool[trace.tool] ?? 0) + 1;
+    }
+
+    return {
+      total: traces.length,
+      byOutcome,
+      byTool,
+      latency: summarize(traces.map((trace) => trace.ms)),
+      recent: traces.slice(-RECENT_TOOL_SIZE),
     };
   }
 }

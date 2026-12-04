@@ -138,6 +138,14 @@ const providerBase = computed(() =>
   Math.max(1, providers.value.reduce((sum, item) => sum + item.count, 0)),
 )
 
+/** agent 循环里被调过的工具，按次数从多到少 */
+const tools = computed(() =>
+  Object.entries(snapshot.value?.tools.byTool ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => ({ name, count })),
+)
+const toolBase = computed(() => Math.max(1, tools.value.reduce((sum, item) => sum + item.count, 0)))
+
 /** 最近的流水按新到旧排，最新的第一条 */
 const recent = computed(() => [...(snapshot.value?.recent ?? [])].reverse())
 
@@ -307,6 +315,28 @@ function fmtChain(trace: LlmCallTrace): string {
                   <span class="bar-count">{{ item.count }}</span>
                 </li>
               </ul>
+            </div>
+
+            <div v-if="tools.length > 0" class="block">
+              <p class="label">工具调用</p>
+              <ul class="bars">
+                <li v-for="item in tools" :key="item.name">
+                  <span class="bar-key">{{ item.name }}</span>
+                  <span class="bar-track">
+                    <span
+                      class="bar-fill"
+                      :style="{ width: `${(item.count / toolBase) * 100}%` }"
+                    />
+                  </span>
+                  <span class="bar-count">{{ item.count }}</span>
+                </li>
+              </ul>
+              <p class="field-hint">
+                共 {{ snapshot.tools.total }} 次，其中 {{ snapshot.tools.byOutcome.miss }} 次词表里没有、{{
+                  snapshot.tools.byOutcome.error
+                }} 次出错；耗时 p50 {{ fmtMs(snapshot.tools.latency.p50) }}、p95
+                {{ fmtMs(snapshot.tools.latency.p95) }}。查不到和出错都会把说明回填给模型，对话不会因此中断。
+              </p>
             </div>
 
             <div class="block">

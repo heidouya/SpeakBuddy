@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
 import { LlmModule } from '../llm/llm.module.js';
 import { SessionModule } from '../session/session.module.js';
+import { ToolsModule } from '../tools/tools.module.js';
 import { ChatController } from './chat.controller.js';
 import { ChatService } from './chat.service.js';
 
 @Module({
-  imports: [SessionModule, LlmModule],
+  imports: [SessionModule, LlmModule, ToolsModule],
   controllers: [ChatController],
   providers: [ChatService],
 })

@@ -1,10 +1,34 @@
 import type { LlmProviderId } from './llm.providers.js';
 
-export type LlmRole = 'system' | 'user' | 'assistant';
+export type LlmRole = 'system' | 'user' | 'assistant' | 'tool';
+
+/**
+ * 一次工具调用。参数是模型给的 JSON 字符串，原样保留：
+ * 解析失败要作为「工具报错」回填给模型，而不是让整次对话失败。
+ */
+export interface LlmToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
 
 export interface LlmMessage {
   role: LlmRole;
   content: string;
+  /** assistant 发起工具调用时带上，和下一轮的 tool 消息按 id 对上 */
+  toolCalls?: LlmToolCall[];
+  /** role=tool 时指出这是在回应哪一次调用 */
+  toolCallId?: string;
+}
+
+/** 直接使用 OpenAI 兼容协议的工具声明格式，换厂商时不用再翻译一次 */
+export interface LlmToolDefinition {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
 }
 
 export interface LlmChatOptions {
@@ -12,7 +36,17 @@ export interface LlmChatOptions {
   maxTokens?: number;
   /** 外部取消信号；客户端断开时用它中止上游请求，避免白跑一次生成 */
   signal?: AbortSignal;
+  /** 本轮允许模型调用的工具；空数组或不传表示纯文本对话 */
+  tools?: LlmToolDefinition[];
 }
+
+/**
+ * 流式一次调用的产出：要么是增量文本，要么是这一轮想调用的工具。
+ * 两者不会在同一次 yield 里混着出现，调用方按 type 分支就行。
+ */
+export type LlmStreamEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'tool-calls'; calls: LlmToolCall[] };
 
 /**
  * 访客自带的一组凭据，来自浏览器设置。
@@ -65,8 +99,17 @@ export interface LlmProvider {
     credentials?: LlmCredentials,
   ): Promise<string>;
   /**
-   * 流式返回增量文本，逐段 yield。
-   * 调用方拿到的拼接结果应当与 chat() 一致；中途断开就停止 yield。
+   * 流式返回一次调用的产出：增量文本，或这一轮要调用的工具。
+   * 调用方拿到的文本拼接结果应当与 chat() 一致；中途断开就停止 yield。
+   */
+  streamTurn(
+    messages: LlmMessage[],
+    options?: LlmChatOptions,
+    credentials?: LlmCredentials,
+  ): AsyncGenerator<LlmStreamEvent>;
+  /**
+   * 只要文本的流式版本，内部就是过滤掉 tool-calls 的 streamTurn。
+   * 翻译、评测这类不需要工具的调用走这条更省心。
    */
   chatStream(
     messages: LlmMessage[],

@@ -30,6 +30,8 @@ import type {
   LlmCredentials,
   LlmMessage,
   LlmProvider,
+  LlmStreamEvent,
+  LlmToolCall,
   LlmVerifyResult,
 } from './llm.types.js';
 
@@ -38,8 +40,64 @@ interface ChatCompletionResponse {
   choices?: Array<{
     message?: {
       content?: string | null;
+      tool_calls?: Array<{
+        id?: string;
+        function?: { name?: string; arguments?: string };
+      }>;
     };
   }>;
+}
+
+/** 流式一块 delta 里我们关心的部分：文本与工具调用的增量 */
+interface ParsedChunk {
+  text: string;
+  toolCalls?: Array<{
+    index?: number;
+    id?: string;
+    function?: { name?: string; arguments?: string };
+  }>;
+}
+
+/**
+ * 把内部消息翻译成 OpenAI 协议的形状。
+ * 纯文本消息就是 { role, content }；带工具的消息要多带几个字段，
+ * 不在这里翻译的话，agent 循环的第二轮会被厂商当成普通对话。
+ */
+function serializeMessages(messages: LlmMessage[]): unknown[] {
+  return messages.map((message) => {
+    if (message.role === 'assistant' && message.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        // 只调工具、没有说话时 content 必须是 null，空串会被某些厂商当成空回复
+        content: message.content || null,
+        tool_calls: message.toolCalls.map((call) => ({
+          id: call.id,
+          type: 'function',
+          function: { name: call.name, arguments: call.arguments },
+        })),
+      };
+    }
+
+    if (message.role === 'tool') {
+      return {
+        role: 'tool',
+        tool_call_id: message.toolCallId,
+        content: message.content,
+      };
+    }
+
+    return { role: message.role, content: message.content };
+  });
+}
+
+/** 非流式响应里的 tool_calls 翻成内部结构，缺 id 的补一个，免得回填时对不上 */
+function readToolCalls(data: ChatCompletionResponse): LlmToolCall[] {
+  const raw = data.choices?.[0]?.message?.tool_calls ?? [];
+  return raw.map((call, index) => ({
+    id: call.id ?? `call_${index}`,
+    name: call.function?.name ?? '',
+    arguments: call.function?.arguments ?? '{}',
+  }));
 }
 
 /** 一次调用实际使用的配置，来源是访客密钥或服务端 .env */
@@ -142,10 +200,11 @@ export class LlmService implements LlmProvider {
           config,
           {
             model: config.model,
-            messages,
+            messages: serializeMessages(messages),
             temperature: options.temperature ?? this.temperature,
             max_tokens: options.maxTokens ?? this.maxTokens,
             stream: false,
+            ...(options.tools?.length ? { tools: options.tools, tool_choice: 'auto' } : {}),
           },
           budget,
         );
@@ -172,20 +231,36 @@ export class LlmService implements LlmProvider {
     }
   }
 
-  /**
-   * 流式对话：按 OpenAI 兼容协议的 SSE 逐块读，只取 delta.content。
-   *
-   * 上游用 `stream: true`，响应体是 `data: {...}\n\n` 的行序列，最后一行 `data: [DONE]`。
-   * 这里按行缓冲而不是按块解析：一个 chunk 可能截断在 JSON 中间，
-   * 只有攒到换行才说明这一行完整。
-   *
-   * 重试只能发生在「还没吐过一个字」之前：一旦开口，换一次尝试就会出现两个开头。
-   */
+  /** 只要文本的流式版本；翻译、评测这类不需要工具的调用走这条 */
   async *chatStream(
     messages: LlmMessage[],
     options: LlmChatOptions = {},
     credentials?: LlmCredentials,
   ): AsyncGenerator<string> {
+    for await (const event of this.streamTurn(messages, options, credentials)) {
+      if (event.type === 'delta') {
+        yield event.text;
+      }
+    }
+  }
+
+  /**
+   * 流式一轮调用：按 OpenAI 兼容协议的 SSE 逐块读，取 delta.content 与 delta.tool_calls。
+   *
+   * 上游用 `stream: true`，响应体是 `data: {...}\n\n` 的行序列，最后一行 `data: [DONE]`。
+   * 这里按行缓冲而不是按块解析：一个 chunk 可能截断在 JSON 中间，
+   * 只有攒到换行才说明这一行完整。
+   *
+   * 工具调用在流式下是分片给的：先来 id 和函数名，参数按 `{"word":` 这样的碎片
+   * 一块块拼。所以按 index 攒进一张表，等整条流结束再一次性交出去——半截参数没法执行。
+   *
+   * 重试只能发生在「还没吐过一个字」之前：一旦开口，换一次尝试就会出现两个开头。
+   */
+  async *streamTurn(
+    messages: LlmMessage[],
+    options: LlmChatOptions = {},
+    credentials?: LlmCredentials,
+  ): AsyncGenerator<LlmStreamEvent> {
     const configs = this.pickConfigs(credentials);
     const budget = new LlmBudget(this.budgetMs);
     const startedAt = Date.now();
@@ -197,10 +272,11 @@ export class LlmService implements LlmProvider {
         const config = configs[index];
         const body = {
           model: config.model,
-          messages,
+          messages: serializeMessages(messages),
           temperature: options.temperature ?? this.temperature,
           max_tokens: options.maxTokens ?? this.maxTokens,
           stream: true,
+          ...(options.tools?.length ? { tools: options.tools, tool_choice: 'auto' } : {}),
         };
 
         for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
@@ -208,12 +284,14 @@ export class LlmService implements LlmProvider {
           trace.providers.push(config.provider);
 
           try {
-            for await (const chunk of this.streamOnce(config, body, budget, options.signal)) {
-              emitted = true;
-              // 只记第一次吐字的时刻：这才是用户感知的「等多久才看到东西」
-              trace.firstTokenMs ??= Date.now() - startedAt;
-              trace.chars = (trace.chars ?? 0) + chunk.length;
-              yield chunk;
+            for await (const event of this.streamOnce(config, body, budget, options.signal)) {
+              if (event.type === 'delta') {
+                emitted = true;
+                // 只记第一次吐字的时刻：这才是用户感知的「等多久才看到东西」
+                trace.firstTokenMs ??= Date.now() - startedAt;
+                trace.chars = (trace.chars ?? 0) + event.text.length;
+              }
+              yield event;
             }
             trace.outcome = 'ok';
             return;
@@ -268,7 +346,7 @@ export class LlmService implements LlmProvider {
         config,
         {
           model: config.model,
-          messages: [{ role: 'user', content: 'ping' }],
+          messages: serializeMessages([{ role: 'user', content: 'ping' }]),
           temperature: 0,
           max_tokens: 4,
           stream: false,
@@ -477,7 +555,7 @@ export class LlmService implements LlmProvider {
     body: Record<string, unknown>,
     budget: LlmBudget,
     external?: AbortSignal,
-  ): AsyncGenerator<string> {
+  ): AsyncGenerator<LlmStreamEvent> {
     const firstTokenMs = Math.min(this.attemptMs, budget.remainingMs);
     if (firstTokenMs <= 0) {
       throw this.timeoutError();
@@ -546,9 +624,11 @@ export class LlmService implements LlmProvider {
     const decoder = new TextDecoder();
     let buffer = '';
     let started = false;
+    /** 按 index 攒工具调用：参数是碎片，拼完才能执行 */
+    const pending = new Map<number, LlmToolCall>();
 
     try {
-      for (;;) {
+      readStream: for (;;) {
         let chunk: ReadableStreamReadResult<Uint8Array>;
         try {
           chunk = await reader.read();
@@ -557,7 +637,7 @@ export class LlmService implements LlmProvider {
         }
 
         if (chunk.done) {
-          return;
+          break;
         }
 
         if (!started) {
@@ -579,12 +659,17 @@ export class LlmService implements LlmProvider {
 
           const payload = line.slice('data:'.length).trim();
           if (payload === '[DONE]') {
-            return;
+            break readStream;
           }
 
-          const delta = this.readDelta(payload);
-          if (delta) {
-            yield delta;
+          const parsed = this.readChunk(payload);
+
+          for (const partial of parsed.toolCalls ?? []) {
+            this.mergeToolCall(pending, partial);
+          }
+
+          if (parsed.text) {
+            yield { type: 'delta', text: parsed.text };
           }
         }
       }
@@ -593,19 +678,61 @@ export class LlmService implements LlmProvider {
       // 调用方提前 break 或不看了，要把上游连接关掉，别让它继续生成
       await reader.cancel().catch(() => undefined);
     }
+
+    // 整条流结束后才交出去：半截 JSON 参数交给上层只会执行出乱子
+    if (pending.size > 0) {
+      const calls = [...pending.entries()]
+        .sort(([left], [right]) => left - right)
+        .map(([, call]) => call);
+      yield { type: 'tool-calls', calls };
+    }
   }
 
-  /** 从一行 SSE data 里取增量文本；心跳、usage 尾块、坏行都返回空串 */
-  private readDelta(payload: string): string {
+  /** 把一块工具调用增量并进按 index 攒的表里 */
+  private mergeToolCall(
+    pending: Map<number, LlmToolCall>,
+    partial: NonNullable<ParsedChunk['toolCalls']>[number],
+  ): void {
+    const index = partial.index ?? 0;
+    const current = pending.get(index) ?? { id: '', name: '', arguments: '' };
+
+    if (partial.id) {
+      current.id = partial.id;
+    }
+    if (partial.function?.name) {
+      current.name = partial.function.name;
+    }
+    if (partial.function?.arguments) {
+      current.arguments += partial.function.arguments;
+    }
+
+    if (!current.id) {
+      current.id = `call_${index}`;
+    }
+
+    pending.set(index, current);
+  }
+
+  /** 从一行 SSE data 里取文本与工具调用增量；心跳、usage 尾块、坏行都返回空 */
+  private readChunk(payload: string): ParsedChunk {
     try {
       const chunk = JSON.parse(payload) as {
-        choices?: Array<{ delta?: { content?: string | null } }>;
+        choices?: Array<{
+          delta?: {
+            content?: string | null;
+            tool_calls?: ParsedChunk['toolCalls'];
+          };
+        }>;
       };
-      const content = chunk.choices?.[0]?.delta?.content;
-      return typeof content === 'string' ? content : '';
+      const delta = chunk.choices?.[0]?.delta;
+      const content = delta?.content;
+      return {
+        text: typeof content === 'string' ? content : '',
+        toolCalls: delta?.tool_calls,
+      };
     } catch {
       // 厂商偶尔会插注释行或半截 JSON，跳过即可，不影响后续解析
-      return '';
+      return { text: '' };
     }
   }
 

@@ -84,7 +84,7 @@ const PROFILES: Record<LanguageCode, LanguageProfile> = {
   },
 };
 
-function buildPrompt(profile: LanguageProfile): string {
+function buildPrompt(profile: LanguageProfile, toolsEnabled = false): string {
   const rules = [
     `Write everything in ${profile.target}, whatever language the learner speaks. The only exception is echoing the learner's own wording: a few words, punctuation dropped, never a whole sentence. Put the echo at the end of its sentence, never in the middle — it may be left unspoken, and a sentence must still read cleanly without it.`,
     `Keep every reply short: 2-3 sentences of natural spoken ${profile.target}, no bullet lists or headings.`,
@@ -93,6 +93,13 @@ function buildPrompt(profile: LanguageProfile): string {
     `Match the learner's level: use simple wording and common phrases instead of idioms when the learner struggles. ${profile.speakingFocus}`,
     `If learning material is provided below, keep the conversation focused on its topic and vocabulary; if not, chat freely about everyday topics.`,
   ];
+
+  if (toolsEnabled) {
+    // 工具那一轮不要说话：先悄悄查，再拿结果组织回复，否则屏幕上会先蹦半句没有依据的话
+    rules.push(
+      `If the learner asks what a specific word or phrase means or how it is used, call the lookup_word tool with that word before answering, then answer from its result in your own words. Say nothing before the tool returns. Never mention tools, function names or raw JSON, and if the tool says the word was not found, answer from your own knowledge instead.`,
+    );
+  }
 
   if (profile.addressing) {
     rules.push(profile.addressing);
@@ -171,8 +178,12 @@ ${clipped}
  * 组装 system 提示词。
  * 材料为空时退化成自由闲聊，这也对应产品要求「没有上传材料时自由闲聊」。
  */
-export function buildSystemPrompt(material: string | null, language: LanguageCode = 'en'): string {
-  const base = buildPrompt(resolveProfile(language));
+export function buildSystemPrompt(
+  material: string | null,
+  language: LanguageCode = 'en',
+  options: { tools?: boolean } = {},
+): string {
+  const base = buildPrompt(resolveProfile(language), options.tools === true);
 
   if (!material) {
     return base;
@@ -189,12 +200,14 @@ export function buildChatMessages(options: {
   language?: LanguageCode;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   userText: string;
+  /** 这一轮允许调工具时，提示词里要讲清「先查再答」 */
+  tools?: boolean;
 }): LlmMessage[] {
-  const { material, language = 'en', history, userText } = options;
+  const { material, language = 'en', history, userText, tools } = options;
   const recent = history.slice(-CONTEXT_TURNS);
 
   return [
-    { role: 'system', content: buildSystemPrompt(material, language) },
+    { role: 'system', content: buildSystemPrompt(material, language, { tools }) },
     ...recent.map<LlmMessage>((turn) => ({ role: turn.role, content: turn.content })),
     { role: 'user', content: userText },
   ];
