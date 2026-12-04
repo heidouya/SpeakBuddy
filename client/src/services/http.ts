@@ -13,12 +13,15 @@ export class ApiError extends Error {
   readonly status: number
   /** 后端给的机器可读错误码，例如 llm_key_invalid，用来决定要不要弹设置面板 */
   readonly code?: string
+  /** 被限流时后端说还要等多少毫秒；其它错误没有 */
+  readonly retryAfterMs?: number
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, retryAfterMs?: number) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.retryAfterMs = retryAfterMs
   }
 }
 
@@ -32,6 +35,7 @@ interface RequestOptions {
 interface ErrorPayload {
   message: string
   code?: string
+  retryAfterMs?: number
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -61,8 +65,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   if (!response.ok) {
-    const { message, code } = await readApiError(response)
-    throw new ApiError(message, response.status, code)
+    const { message, code, retryAfterMs } = await readApiError(response)
+    throw new ApiError(message, response.status, code, retryAfterMs)
   }
 
   return (await response.json()) as T
@@ -76,12 +80,24 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
  */
 export async function readApiError(response: Response): Promise<ErrorPayload> {
   const fallback = `请求失败（${response.status}）`
+  // 429 时后端会带 Retry-After（秒），没解析出 retryAfterMs 就用它兜底
+  const retryAfter = Number(response.headers.get('Retry-After'))
   try {
-    const data = (await response.json()) as { message?: string | string[]; code?: string }
+    const data = (await response.json()) as {
+      message?: string | string[]
+      code?: string
+      retryAfterMs?: number
+    }
     const raw = Array.isArray(data.message) ? data.message.join('；') : data.message
     return {
       message: raw?.trim() || fallback,
       code: typeof data.code === 'string' ? data.code : undefined,
+      retryAfterMs:
+        typeof data.retryAfterMs === 'number'
+          ? data.retryAfterMs
+          : Number.isFinite(retryAfter) && retryAfter > 0
+            ? retryAfter * 1000
+            : undefined,
     }
   } catch {
     return { message: fallback }

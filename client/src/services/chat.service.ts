@@ -12,8 +12,8 @@ export function sendMessage(payload: SendMessagePayload): Promise<SendMessageRes
     body: JSON.stringify(payload),
   }).then(async (response) => {
     if (!response.ok) {
-      const { message, code } = await readApiError(response)
-      throw new ApiError(message, response.status, code)
+      const { message, code, retryAfterMs } = await readApiError(response)
+      throw new ApiError(message, response.status, code, retryAfterMs)
     }
     return (await response.json()) as SendMessageResponse
   })
@@ -91,8 +91,8 @@ export async function streamMessage(
   }
 
   if (!response.ok) {
-    const { message, code } = await readApiError(response)
-    throw new ApiError(message, response.status, code)
+    const { message, code, retryAfterMs } = await readApiError(response)
+    throw new ApiError(message, response.status, code, retryAfterMs)
   }
 
   const reader = response.body?.getReader()

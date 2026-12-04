@@ -178,8 +178,40 @@ const avatarCaptionTitle = computed(() =>
  */
 const keyIssue = ref<{ label: string; notice: string } | null>(null)
 
+/**
+ * 被限流后的冷却：服务端说等多久就等多久，期间录音按钮直接禁用。
+ * 只提示不禁用的话，用户会连着点，每点一次都在同一个桶里再扣一次、再撞一次墙。
+ */
+const rateLimitUntil = ref(0)
+const rateLimitLeft = ref(0)
+/** 这次是不是把用户刚说的一句撤掉了；只影响提示文案 */
+const rateLimitDropped = ref(false)
+let rateLimitTimer: number | undefined
+
+function startRateLimit(waitMs: number): void {
+  const wait = Math.max(1000, waitMs)
+  rateLimitUntil.value = Date.now() + wait
+  rateLimitLeft.value = Math.ceil(wait / 1000)
+
+  window.clearInterval(rateLimitTimer)
+  rateLimitTimer = window.setInterval(() => {
+    const left = Math.ceil((rateLimitUntil.value - Date.now()) / 1000)
+    rateLimitLeft.value = Math.max(0, left)
+    if (rateLimitLeft.value === 0) {
+      window.clearInterval(rateLimitTimer)
+      rateLimitTimer = undefined
+      rateLimitUntil.value = 0
+      rateLimitDropped.value = false
+    }
+  }, 250)
+}
+
 /** 输入区下方那行提示只占一个位置，按优先级挑一条显示 */
 const hint = computed<{ text: string; tone: 'error' | 'muted'; action?: string } | null>(() => {
+  if (rateLimitLeft.value > 0) {
+    const prefix = rateLimitDropped.value ? '刚才那句没发出去：' : ''
+    return { text: `${prefix}请求有点频繁，${rateLimitLeft.value} 秒后可以继续`, tone: 'muted' }
+  }
   if (chatError.value) {
     return {
       text: chatError.value,
@@ -237,6 +269,10 @@ function describeError(error: unknown, fallback: string): string {
     if (error.code === 'network_error') {
       // 请求层已经确认连不上，别让形象继续笑
       markOffline()
+    } else if (error.code === 'rate_limited') {
+      // 不返回文案：提示位交给倒计时，它到点会自己消失，不用用户再点一次
+      startRateLimit(error.retryAfterMs ?? 5000)
+      return ''
     } else if (error.code === 'llm_key_missing') {
       keyIssue.value = { label: '去填写', notice: '还没有填写密钥，填好就能开始练习' }
     } else if (error.code === 'llm_key_invalid' || error.code === 'llm_key_malformed') {
@@ -355,6 +391,17 @@ async function requestReply(text: string): Promise<void> {
     if (message) {
       messages.value = messages.value.filter((item) => item.id !== message.id)
     }
+
+    // 被限流挡在门外时，这句话根本没到服务端：气泡也撤掉，否则屏幕上有一句、
+    // 上下文里没有，下一轮模型会像没听见一样
+    if (error instanceof ApiError && error.code === 'rate_limited') {
+      const last = messages.value[messages.value.length - 1]
+      if (last?.role === 'user' && last.text === text) {
+        messages.value = messages.value.slice(0, -1)
+        rateLimitDropped.value = true
+      }
+    }
+
     chatError.value = describeError(error, '网络异常，请稍后再试')
   } finally {
     streaming.value = false
@@ -425,6 +472,7 @@ async function changeLanguage(value: LanguageCode): Promise<void> {
 onBeforeUnmount(() => {
   window.clearTimeout(noticeTimer)
   window.clearTimeout(setupTimer)
+  window.clearInterval(rateLimitTimer)
   stopSpeaking()
 })
 
@@ -633,7 +681,7 @@ async function handleClearMaterial(): Promise<void> {
 
         <div class="control-bar">
           <Recorder
-            :disabled="pending || speaking || llmBlocked || backendState === 'offline'"
+            :disabled="pending || speaking || llmBlocked || backendState === 'offline' || rateLimitLeft > 0"
             :language="language"
             @start="handleStart"
             @result="handleResult"
