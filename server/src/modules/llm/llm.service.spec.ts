@@ -254,3 +254,106 @@ describe('LlmService.chatStream', () => {
     ).rejects.toSatisfy((error: unknown) => errorCode(error) === 'llm_key_invalid');
   });
 });
+
+/** 已经吐出一段再断掉的响应体：用来验证「开口之后不重来」 */
+function brokenStream(): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(deltaLine('He')));
+      // 必须异步再报错：同一个 start() 里 error() 会把刚入队的那块丢掉，
+      // 那样就变成「一个字都没吐」，测不到要测的场景
+      setTimeout(() => controller.error(new Error('socket hang up')), 0);
+    },
+  });
+
+  return { ok: true, status: 200, body } as unknown as Response;
+}
+
+describe('LlmService 的重试与预算', () => {
+  const baseEnv = { LLM_API_KEY: 'sk-server-123456', LLM_RETRY_BACKOFF_MS: '0' };
+
+  it('429 之后重试一次就成功，用户只看到正常回复', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(429))
+      .mockResolvedValueOnce(okResponse('hi there'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(baseEnv);
+    await expect(service.chat([{ role: 'user', content: 'hi' }])).resolves.toBe('hi there');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('密钥无效不重试，别白花一次额度', async () => {
+    const fetchMock = vi.fn(async () => errorResponse(401));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(baseEnv);
+    await expect(
+      service.chat([{ role: 'user', content: 'hi' }], undefined, {
+        provider: 'deepseek',
+        apiKey: 'sk-wrong-123456',
+      }),
+    ).rejects.toSatisfy((error: unknown) => errorCode(error) === 'llm_key_invalid');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('一直 429 就按上限停手，透出原来的错误', async () => {
+    const fetchMock = vi.fn(async () => errorResponse(429));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(baseEnv);
+    await expect(
+      service.chat([{ role: 'user', content: 'hi' }]),
+    ).rejects.toSatisfy((error: unknown) => errorCode(error) === 'llm_rate_limited');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('重试次数可以配到 3 次', async () => {
+    const fetchMock = vi.fn(async () => errorResponse(503));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService({ ...baseEnv, LLM_MAX_ATTEMPTS: '3' });
+    await expect(service.chat([{ role: 'user', content: 'hi' }])).rejects.toSatisfy(
+      (error: unknown) => errorCode(error) === 'llm_unavailable',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('预算耗尽后不再重试', async () => {
+    const fetchMock = vi.fn(async () => errorResponse(429));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService({ ...baseEnv, LLM_BUDGET_MS: '1' });
+    await expect(service.chat([{ role: 'user', content: 'hi' }])).rejects.toSatisfy(
+      (error: unknown) => errorCode(error) === 'llm_rate_limited',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('流式：还没吐字就失败，可以重来一次', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(503))
+      .mockResolvedValueOnce(sseResponse([deltaLine('Hel'), deltaLine('lo'), 'data: [DONE]\n\n']));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(baseEnv);
+    const chunks = await collect(service.chatStream([{ role: 'user', content: 'hi' }]));
+
+    expect(chunks).toEqual(['Hel', 'lo']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('流式：已经吐过字就不重来，避免两个开头', async () => {
+    const fetchMock = vi.fn(async () => brokenStream());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(baseEnv);
+    await expect(
+      collect(service.chatStream([{ role: 'user', content: 'hi' }])),
+    ).rejects.toBeInstanceOf(Error);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
