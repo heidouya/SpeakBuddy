@@ -221,21 +221,36 @@ function endsWithQuestionMark(sentence: string): boolean {
  * 这也是为什么这个检查要拿到 language。
  */
 export function isQuestionSentence(sentence: string, language: LanguageCode): boolean {
-  if (endsWithQuestionMark(sentence)) {
-    return true;
+  // 句尾的问号可能属于句中的例句：`Try saying this: "Could I get a latte, please?"`
+  // 把成对的引号段整段剔除后再判，否则「引用一个例句」会被算成一次追问。
+  const body = stripQuoted(sentence).trim();
+
+  if (body.length > 0 && endsWithQuestionMark(sentence)) {
+    return endsWithQuestionMark(body);
   }
 
-  const body = sentence.replace(/[。．.!！\s"»”’)]+$/g, '');
+  const tail = body.replace(/[。．.!！\s"»”’)]+$/g, '');
   switch (language) {
     case 'ja':
-      return /か$/.test(body);
+      return /か$/.test(tail);
     case 'ko':
-      return /(까|나요|가요|죠)$/.test(body);
+      return /(까|나요|가요|죠)$/.test(tail);
     case 'zh':
-      return /(吗|呢|吧|么)$/.test(body);
+      return /(吗|呢|吧|么)$/.test(tail);
     default:
       return false;
   }
+}
+
+/** 去掉成对引号内的内容（含引号本身）；不成对时原样返回，宁可严判也别静默吞掉 */
+function stripQuoted(text: string): string {
+  return text
+    .replace(/"[^"]*"/g, ' ')
+    .replace(/“[^”]*”/g, ' ')
+    .replace(/«[^»]*»/g, ' ')
+    .replace(/「[^」]*」/g, ' ')
+    .replace(/『[^』]*』/g, ' ')
+    .replace(/‘[^’]*’/g, ' ');
 }
 
 /**

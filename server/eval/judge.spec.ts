@@ -129,6 +129,20 @@ describe('oneQuestion', () => {
     expect(check(reply, ['answerFirst']).answerFirst).toBe(true);
   });
 
+  it('句子以引号里的例句收尾，不算追问', () => {
+    // 真实跑批里出现过：整句结尾是 `;"`，按句末问号判会误算成一次追问
+    const reply = [
+      'No problem, we can practise the coffee shop phrases together. Try saying this: "Could I get a latte, please?"',
+      '',
+      'Small tip: "I always forget the phrases" is fine, so just say the whole order out loud once.',
+      '',
+      'What would you like to order today?',
+    ].join('\n');
+
+    expect(check(reply, ['oneQuestion']).oneQuestion).toBe(true);
+    expect(check(reply, ['length']).length).toBe(true);
+  });
+
   it('答完又问、问完又补一句，判为两个追问', () => {
     const reply = 'Tu as vu quel film ? Petite astuce : on dit « mangé ». Et toi, tu as préféré quoi ?';
     expect(check(reply, ['oneQuestion'], 'fr').oneQuestion).toBe(false);
