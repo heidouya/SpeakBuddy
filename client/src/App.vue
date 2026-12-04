@@ -142,7 +142,8 @@ const avatarCaption = computed(() => {
     return AVATAR_STATUS_TEXT.offline
   }
   if (llmBlocked.value) {
-    return '接入模型后就能开始练习'
+    // 只说状态不重复教程：去哪儿拿 Key、怎么填，卡片里都写了
+    return '还没接入模型'
   }
   return AVATAR_STATUS_TEXT[avatarStatus.value]
 })
@@ -169,7 +170,6 @@ const hint = computed<{ text: string; tone: 'error' | 'muted'; action?: string }
   }
   // 掉线时形象和那一句已经说清楚了，这里不再重复一遍
   if (backendState.value === 'offline') return null
-  if (llmBlocked.value) return { text: '先在设置里填一个大模型 Key，就能开口练习了', tone: 'muted' }
   if (speaking.value) return { text: '正在朗读，读完就能继续说话', tone: 'muted' }
   if (setupNotice.value) return { text: setupNotice.value, tone: 'muted' }
   if (languageNotice.value) return { text: languageNotice.value, tone: 'muted' }
