@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Avatar from '@/components/Avatar.vue'
 import ChatHistory from '@/components/ChatHistory.vue'
+import LlmSettingsDialog from '@/components/LlmSettingsDialog.vue'
+import LlmSetupCard from '@/components/LlmSetupCard.vue'
 import MaterialPanel from '@/components/MaterialPanel.vue'
 import Recorder from '@/components/Recorder.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import LanguageSelect from '@/components/layout/LanguageSelect.vue'
+import { useLlmSetup } from '@/composables/useLlmSetup'
 import type { AsrResult } from '@/services/asr.service'
 import { sendMessage } from '@/services/chat.service'
 import { clearMaterial, uploadMaterial } from '@/services/file.service'
+import { ApiError } from '@/services/http'
 import { translateReply } from '@/services/translate.service'
 import { ttsProvider } from '@/services/tts.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
 import { createMessage, type ChatMessage } from '@/types/chat'
 import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
+import type { LlmKeySettings } from '@/types/llm'
 import type { MaterialState } from '@/types/material'
 
 const messages = ref<ChatMessage[]>([])
@@ -26,6 +31,41 @@ const pending = ref(false)
 const sessionId = ref<string>()
 /** 接口错误提示，展示在输入区下方 */
 const chatError = ref('')
+
+/** 大模型接入状态：页头按钮、首屏引导、设置弹窗共用同一份 */
+const {
+  config: llmConfig,
+  saved: savedLlmKey,
+  dialogOpen: llmDialogOpen,
+  dialogNotice: llmDialogNotice,
+  blocked: llmBlocked,
+  loadConfig: loadLlmConfig,
+  openDialog: openLlmDialog,
+  closeDialog: closeLlmDialog,
+  save: saveLlmKey,
+  clear: clearLlmKey,
+  openOnboardingOnce,
+} = useLlmSetup()
+
+/** 引导卡片主推的厂商：默认厂商优先，拿不到就第一个 */
+const recommendedProvider = computed(() => {
+  const list = llmConfig.value?.providers ?? []
+  const defaultId = llmConfig.value?.defaultProvider
+  return list.find((item) => item.id === defaultId) ?? list[0] ?? null
+})
+
+/** 页头设置按钮的 title，说清现在是「没接」还是「接了谁」 */
+const llmButtonLabel = computed(() => {
+  const saved = savedLlmKey.value
+  if (saved) {
+    const label = llmConfig.value?.providers.find((item) => item.id === saved.provider)?.label
+    return label ? `已接入 ${label}，点击更换密钥` : '已保存密钥，点击查看'
+  }
+  if (llmConfig.value?.serverKeyConfigured) {
+    return '站点已提供模型，也可以换成自己的 Key'
+  }
+  return '未接入模型，点击填写密钥'
+})
 
 /** 学习材料：上传成功后的文件名、字符数与正文 */
 const material = ref<MaterialState | null>(null)
@@ -57,6 +97,17 @@ watch(languageNotice, (text) => {
   }, NOTICE_DURATION)
 })
 
+/** 接入 / 清除模型之后的一次性提示，和语种提示共用同一个时长 */
+const setupNotice = ref('')
+let setupTimer: number | undefined
+function showSetupNotice(text: string): void {
+  setupNotice.value = text
+  window.clearTimeout(setupTimer)
+  setupTimer = window.setTimeout(() => {
+    setupNotice.value = ''
+  }, NOTICE_DURATION)
+}
+
 /** 是否自动朗读回复，用户可随时关掉 */
 const autoSpeak = ref(true)
 const speaking = ref(false)
@@ -77,7 +128,9 @@ const avatarStatus = computed<AvatarStatus>(() => {
 /** 输入区下方那行提示只占一个位置，按优先级挑一条显示 */
 const hint = computed<{ text: string; tone: 'error' | 'muted' } | null>(() => {
   if (chatError.value) return { text: chatError.value, tone: 'error' }
+  if (llmBlocked.value) return { text: '先在设置里填一个大模型 Key，就能开口练习了', tone: 'muted' }
   if (speaking.value) return { text: '正在朗读，读完就能继续说话', tone: 'muted' }
+  if (setupNotice.value) return { text: setupNotice.value, tone: 'muted' }
   if (languageNotice.value) return { text: languageNotice.value, tone: 'muted' }
   return null
 })
@@ -110,6 +163,35 @@ function handleEnd(): void {
   interimText.value = ''
 }
 
+/**
+ * 统一的接口错误文案。
+ * 密钥类错误顺手把设置面板叫出来，免得用户对着「Key 无效」发呆。
+ */
+function describeError(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'llm_key_missing') {
+      openLlmDialog('还没有填写密钥，填好就能开始练习')
+    } else if (error.code === 'llm_key_invalid' || error.code === 'llm_key_malformed') {
+      openLlmDialog('这把密钥被厂商拒绝了，请检查是否复制完整、是否已经过期')
+    } else if (error.code === 'llm_server_key_invalid') {
+      openLlmDialog('站点自带的密钥失效了，可以先填一个自己的继续练')
+    }
+  }
+  return error instanceof Error ? error.message : fallback
+}
+
+function handleLlmSaved(settings: LlmKeySettings): void {
+  saveLlmKey(settings)
+  chatError.value = ''
+  showSetupNotice('已接入，按住按钮就能开始练习了')
+}
+
+function handleLlmCleared(): void {
+  clearLlmKey()
+  chatError.value = ''
+  showSetupNotice('已清除本机保存的密钥')
+}
+
 async function requestReply(text: string): Promise<void> {
   pending.value = true
   chatError.value = ''
@@ -126,7 +208,7 @@ async function requestReply(text: string): Promise<void> {
     messages.value.push(reply)
     speak(reply)
   } catch (error) {
-    chatError.value = error instanceof Error ? error.message : '网络异常，请稍后再试'
+    chatError.value = describeError(error, '网络异常，请稍后再试')
   } finally {
     pending.value = false
   }
@@ -185,7 +267,7 @@ async function requestTranslation(message: ChatMessage): Promise<void> {
     const result = await translateReply({ text: message.text, language: message.language })
     message.translation = result.translation
   } catch (error) {
-    message.translationError = error instanceof Error ? error.message : '翻译失败，请稍后再试'
+    message.translationError = describeError(error, '翻译失败，请稍后再试')
   } finally {
     message.translating = false
   }
@@ -229,7 +311,14 @@ async function changeLanguage(value: LanguageCode): Promise<void> {
 // 离开页面时一定要停掉，否则语音会继续念
 onBeforeUnmount(() => {
   window.clearTimeout(noticeTimer)
+  window.clearTimeout(setupTimer)
   stopSpeaking()
+})
+
+onMounted(async () => {
+  await loadLlmConfig()
+  // 站点没有自带密钥时，首次访问自动把设置面板推出来；之后只留引导卡片，不再打扰
+  openOnboardingOnce()
 })
 
 async function handleUpload(file: File): Promise<void> {
@@ -280,6 +369,28 @@ async function handleClearMaterial(): Promise<void> {
 
       <template #actions>
         <button
+          class="settings-toggle"
+          :class="{ 'needs-setup': llmBlocked }"
+          type="button"
+          :title="llmButtonLabel"
+          :aria-label="llmButtonLabel"
+          @click="openLlmDialog()"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 7h9M18.5 7H20M4 17h2M11.5 17H20" />
+            <circle cx="15.5" cy="7" r="2.4" />
+            <circle cx="8.5" cy="17" r="2.4" />
+          </svg>
+        </button>
+        <button
           class="sound-toggle"
           :class="{ 'is-off': !autoSpeak }"
           type="button"
@@ -324,11 +435,20 @@ async function handleClearMaterial(): Promise<void> {
       <section class="stage">
         <div class="avatar-area">
           <Avatar :status="avatarStatus" />
-          <p class="avatar-caption">{{ AVATAR_STATUS_TEXT[avatarStatus] }}</p>
+          <p class="avatar-caption">
+            {{ llmBlocked ? '接入模型后就能开始练习' : AVATAR_STATUS_TEXT[avatarStatus] }}
+          </p>
         </div>
 
         <div class="chat-area">
+          <!-- 没接模型时先给引导，不让人对着按不动的麦克风猜 -->
+          <LlmSetupCard
+            v-if="llmBlocked"
+            :option="recommendedProvider"
+            @open="openLlmDialog()"
+          />
           <ChatHistory
+            v-else
             :messages="messages"
             :language="language"
             :interim="interimText"
@@ -342,7 +462,7 @@ async function handleClearMaterial(): Promise<void> {
 
         <div class="control-bar">
           <Recorder
-            :disabled="pending || speaking"
+            :disabled="pending || speaking || llmBlocked"
             :language="language"
             @start="handleStart"
             @result="handleResult"
@@ -378,6 +498,18 @@ async function handleClearMaterial(): Promise<void> {
         @error="(message) => (materialError = message)"
       />
     </main>
+
+    <LlmSettingsDialog
+      :open="llmDialogOpen"
+      :config="llmConfig"
+      :saved="savedLlmKey"
+      :notice="llmDialogNotice"
+      :default-provider="llmConfig?.defaultProvider"
+      @close="closeLlmDialog"
+      @saved="handleLlmSaved"
+      @cleared="handleLlmCleared"
+      @reload="loadLlmConfig"
+    />
   </div>
 </template>
 
@@ -444,6 +576,48 @@ async function handleClearMaterial(): Promise<void> {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+}
+
+.settings-toggle {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.settings-toggle:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-primary);
+}
+
+.settings-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.settings-toggle svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* 还没接模型时点一个小圆点，和「已连接」的绿色区分开 */
+.settings-toggle.needs-setup::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-warning);
+  box-shadow: 0 0 0 1.5px var(--color-surface);
 }
 
 .sound-toggle {

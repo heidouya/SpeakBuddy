@@ -241,4 +241,20 @@ const themeLabel = computed(() => (theme.value === 'dark' ? '切换到浅色模�
     display: none;
   }
 }
+
+/* 再窄一点（手机）：去掉副标题，把位置留给语种和工具按钮 */
+@media (max-width: 560px) {
+  .app-header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .brand-text {
+    display: none;
+  }
+
+  .header-right {
+    gap: 6px;
+  }
+}
 </style>
