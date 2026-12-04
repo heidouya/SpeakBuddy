@@ -5,6 +5,7 @@ import ChatHistory from '@/components/ChatHistory.vue'
 import LlmSettingsDialog from '@/components/LlmSettingsDialog.vue'
 import LlmSetupCard from '@/components/LlmSetupCard.vue'
 import MaterialPanel from '@/components/MaterialPanel.vue'
+import MetricsDialog from '@/components/MetricsDialog.vue'
 import Recorder from '@/components/Recorder.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import LanguageSelect from '@/components/layout/LanguageSelect.vue'
@@ -34,6 +35,9 @@ const streaming = ref(false)
 const sessionId = ref<string>()
 /** 接口错误提示，展示在输入区下方 */
 const chatError = ref('')
+
+/** 运行指标弹窗：只在打开时拉数据，关闭即停 */
+const metricsOpen = ref(false)
 
 /** 后端连通状态：形象表情、提示位、录音按钮都读这一份 */
 const {
@@ -428,6 +432,11 @@ onMounted(async () => {
   // 缺密钥时不再自动弹面板：引导卡片已经把「去哪儿拿 Key、怎么填」讲完了，
   // 弹窗盖在卡片上纯属多此一举，等用户点「填写 API Key」再开
   await loadLlmConfig()
+
+  // ?metrics=1 直接打开运行指标：截图或远程演示时省得指哪个图标
+  if (new URLSearchParams(window.location.search).has('metrics')) {
+    metricsOpen.value = true
+  }
 })
 
 /** 连上之后再补一次配置：首次打开时后端没起来，配置是空的那就永远拿不到厂商列表 */
@@ -541,6 +550,25 @@ async function handleClearMaterial(): Promise<void> {
           >
             <path d="M11 5 6.5 9H3v6h3.5L11 19V5z" />
             <path d="M16 9.5l5 5M21 9.5l-5 5" />
+          </svg>
+        </button>
+        <button
+          class="metrics-toggle"
+          type="button"
+          title="查看运行指标"
+          aria-label="查看运行指标"
+          @click="metricsOpen = true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
           </svg>
         </button>
       </template>
@@ -661,6 +689,8 @@ async function handleClearMaterial(): Promise<void> {
       @cleared="handleLlmCleared"
       @reload="loadLlmConfig"
     />
+
+    <MetricsDialog :open="metricsOpen" @close="metricsOpen = false" />
   </div>
 </template>
 
@@ -848,6 +878,29 @@ async function handleClearMaterial(): Promise<void> {
 }
 
 .sound-toggle svg {
+  width: 19px;
+  height: 19px;
+}
+
+.metrics-toggle {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.metrics-toggle:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-primary);
+}
+
+.metrics-toggle svg {
   width: 19px;
   height: 19px;
 }
