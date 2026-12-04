@@ -16,6 +16,7 @@ import {
 } from './llm.providers.js';
 import {
   LlmBudget,
+  isFallbackableLlmError,
   isRetryableLlmError,
   llmErrorCode,
   parseRetryAfter,
@@ -75,6 +76,8 @@ export class LlmService implements LlmProvider {
   private readonly serverProvider: LlmProviderId;
   private readonly serverBaseUrl: string;
   private readonly serverModel: string;
+  /** 服务端可用的候选链：主厂商在前，回退按 `.env` 里的顺序；访客密钥永远只有一家 */
+  private readonly serverCandidates: ResolvedConfig[];
   private readonly budgetMs: number;
   private readonly attemptMs: number;
   private readonly streamMaxMs: number;
@@ -95,6 +98,7 @@ export class LlmService implements LlmProvider {
       '',
     );
     this.serverModel = config.get<string>('LLM_MODEL')?.trim() || preset.model;
+    this.serverCandidates = this.buildServerCandidates(config);
 
     this.budgetMs = this.positiveNumber(config.get<string>('LLM_BUDGET_MS'), 22000);
     this.attemptMs = this.positiveNumber(config.get<string>('LLM_ATTEMPT_MS'), 10000);
@@ -104,13 +108,13 @@ export class LlmService implements LlmProvider {
     this.temperature = Number(config.get<string>('LLM_TEMPERATURE') ?? 0.7);
     this.maxTokens = Number(config.get<string>('LLM_MAX_TOKENS') ?? 300);
 
-    if (!this.serverApiKey) {
+    if (this.serverCandidates.length === 0) {
       this.logger.log('未配置服务端 LLM_API_KEY，访客需要在设置面板里填自己的密钥');
     }
   }
 
   get serverKeyConfigured(): boolean {
-    return this.serverApiKey.length > 0;
+    return this.serverCandidates.length > 0;
   }
 
   get defaultProvider(): LlmProviderId {
@@ -122,9 +126,9 @@ export class LlmService implements LlmProvider {
     options: LlmChatOptions = {},
     credentials?: LlmCredentials,
   ): Promise<string> {
-    const config = this.pickConfig(credentials);
+    const configs = this.pickConfigs(credentials);
 
-    const data = await this.withRetry('对话', (budget) =>
+    const data = await this.runWithChain('对话', configs, (config, budget) =>
       this.completeOnce(
         config,
         {
@@ -163,38 +167,57 @@ export class LlmService implements LlmProvider {
     options: LlmChatOptions = {},
     credentials?: LlmCredentials,
   ): AsyncGenerator<string> {
-    const config = this.pickConfig(credentials);
-    const body = {
-      model: config.model,
-      messages,
-      temperature: options.temperature ?? this.temperature,
-      max_tokens: options.maxTokens ?? this.maxTokens,
-      stream: true,
-    };
-
+    const configs = this.pickConfigs(credentials);
     const budget = new LlmBudget(this.budgetMs);
+    let lastError: unknown;
 
-    for (let attempt = 1; ; attempt += 1) {
-      let emitted = false;
+    for (let index = 0; index < configs.length; index += 1) {
+      const config = configs[index];
+      const body = {
+        model: config.model,
+        messages,
+        temperature: options.temperature ?? this.temperature,
+        max_tokens: options.maxTokens ?? this.maxTokens,
+        stream: true,
+      };
 
-      try {
-        for await (const chunk of this.streamOnce(config, body, budget, options.signal)) {
-          emitted = true;
-          yield chunk;
+      for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+        let emitted = false;
+
+        try {
+          for await (const chunk of this.streamOnce(config, body, budget, options.signal)) {
+            emitted = true;
+            yield chunk;
+          }
+          return;
+        } catch (error) {
+          lastError = error;
+
+          // 已经输出过内容就不再重来、也不换厂商，否则用户会看到、听到两个开头
+          const step = emitted
+            ? ({ action: 'fail' } as const)
+            : this.decideAfterFailure(error, attempt, budget, index + 1 < configs.length);
+
+          if (step.action === 'fail') {
+            throw error;
+          }
+
+          if (step.action === 'next') {
+            this.logger.warn(
+              `流式对话：${config.provider} 不可用（${llmErrorCode(error)}），改用 ${configs[index + 1].provider}`,
+            );
+            break;
+          }
+
+          this.logger.warn(
+            `流式对话第 ${attempt} 次尝试失败（${llmErrorCode(error)}），${step.waitMs}ms 后重试`,
+          );
+          await this.sleep(step.waitMs);
         }
-        return;
-      } catch (error) {
-        // 已经输出过内容就不再重来，否则用户会看到、听到两个开头
-        const wait = emitted ? null : this.retryDelayAfter(error, attempt, budget);
-        if (wait === null) {
-          throw error;
-        }
-        this.logger.warn(
-          `流式对话第 ${attempt} 次尝试失败（${llmErrorCode(error)}），${wait}ms 后重试`,
-        );
-        await this.sleep(wait);
       }
     }
+
+    throw lastError;
   }
 
   /** 用一条极短的请求验证密钥，失败会抛出带 code 的异常由前端展示。
@@ -223,49 +246,111 @@ export class LlmService implements LlmProvider {
     };
   }
 
-  /** 决定这次调用用谁的配置：访客密钥优先，其次服务端，都没有就提示去设置 */
-  private pickConfig(credentials?: LlmCredentials): ResolvedConfig {
-    if (credentials?.apiKey) {
-      const apiKey = credentials.apiKey.trim();
-
-      if (apiKey.length < MIN_KEY_LENGTH || apiKey.length > MAX_KEY_LENGTH) {
-        throw new BadRequestException({
-          message: '密钥格式不对，请重新复制一次',
-          code: 'llm_key_malformed',
-        });
-      }
-
-      const preset = LLM_PROVIDERS[credentials.provider];
-      if (!preset) {
-        throw new BadRequestException({
-          message: '不支持的模型厂商，请刷新页面后重试',
-          code: 'llm_provider_invalid',
-        });
-      }
-
-      return {
-        provider: preset.id,
-        apiKey,
-        baseUrl: preset.baseUrl,
-        model: preset.model,
-        source: 'request',
-      };
-    }
+  /**
+   * 服务端这串候选怎么来：
+   * 主厂商用 `LLM_API_KEY`（地址、模型可被 `LLM_BASE_URL` / `LLM_MODEL` 覆盖），
+   * 回退厂商按 `LLM_FALLBACK_PROVIDERS` 的顺序，密钥取 `LLM_API_KEY_<厂商大写>`，
+   * 模型取 `LLM_MODEL_<厂商大写>`（不填就用预设）。
+   *
+   * 没配密钥的回退厂商直接跳过——半死不活的候选比没有候选更难查。
+   */
+  private buildServerCandidates(config: ConfigService): ResolvedConfig[] {
+    const candidates: ResolvedConfig[] = [];
 
     if (this.serverApiKey) {
-      return {
+      candidates.push({
         provider: this.serverProvider,
         apiKey: this.serverApiKey,
         baseUrl: this.serverBaseUrl,
         model: this.serverModel,
         source: 'server',
-      };
+      });
+    }
+
+    const raw = config.get<string>('LLM_FALLBACK_PROVIDERS') ?? '';
+    const seen = new Set<LlmProviderId>([this.serverProvider]);
+
+    for (const item of raw.split(',')) {
+      const id = item.trim().toLowerCase();
+      if (!isLlmProviderId(id) || seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+
+      const key = config.get<string>(`LLM_API_KEY_${id.toUpperCase()}`)?.trim() ?? '';
+      if (!key) {
+        this.logger.warn(`LLM_FALLBACK_PROVIDERS 里写了 ${id}，但没有配 LLM_API_KEY_${id.toUpperCase()}，跳过`);
+        continue;
+      }
+
+      const preset = LLM_PROVIDERS[id];
+      candidates.push({
+        provider: id,
+        apiKey: key,
+        // 地址也允许覆盖：自建代理、厂商改了域名、本地联调都用得上
+        baseUrl: (config.get<string>(`LLM_BASE_URL_${id.toUpperCase()}`)?.trim() || preset.baseUrl).replace(
+          /\/+$/,
+          '',
+        ),
+        model: config.get<string>(`LLM_MODEL_${id.toUpperCase()}`)?.trim() || preset.model,
+        source: 'server',
+      });
+    }
+
+    if (candidates.length > 1) {
+      this.logger.log(
+        `服务端密钥候选链：${candidates.map((item) => item.provider).join(' → ')}`,
+      );
+    }
+    return candidates;
+  }
+
+  /** 这次调用可以按顺序试哪些配置：访客密钥只有他自己那一家，绝不横跨 */
+  private pickConfigs(credentials?: LlmCredentials): ResolvedConfig[] {
+    if (credentials?.apiKey) {
+      return [this.visitorConfig(credentials)];
+    }
+
+    if (this.serverCandidates.length > 0) {
+      return this.serverCandidates;
     }
 
     throw new UnauthorizedException({
       message: '还没有填写大模型密钥，填写后就能开始练习',
       code: 'llm_key_missing',
     });
+  }
+
+  /** 只要一家时（验证密钥）用它 */
+  private pickConfig(credentials?: LlmCredentials): ResolvedConfig {
+    return this.pickConfigs(credentials)[0];
+  }
+
+  private visitorConfig(credentials: LlmCredentials): ResolvedConfig {
+    const apiKey = credentials.apiKey.trim();
+
+    if (apiKey.length < MIN_KEY_LENGTH || apiKey.length > MAX_KEY_LENGTH) {
+      throw new BadRequestException({
+        message: '密钥格式不对，请重新复制一次',
+        code: 'llm_key_malformed',
+      });
+    }
+
+    const preset = LLM_PROVIDERS[credentials.provider];
+    if (!preset) {
+      throw new BadRequestException({
+        message: '不支持的模型厂商，请刷新页面后重试',
+        code: 'llm_provider_invalid',
+      });
+    }
+
+    return {
+      provider: preset.id,
+      apiKey,
+      baseUrl: preset.baseUrl,
+      model: preset.model,
+      source: 'request',
+    };
   }
 
   /** 非流式的一次尝试：预算全给它，慢回复不该被单次上限切掉 */
@@ -439,46 +524,80 @@ export class LlmService implements LlmProvider {
     }
   }
 
-  /** 带重试地跑一次非流式调用；重试次数、退避、预算都在这里统一管 */
-  private async withRetry<T>(
+  /** 按候选链跑一次非流式调用：同一家内部先重试，还不行就换下一家 */
+  private async runWithChain<T>(
     label: string,
-    run: (budget: LlmBudget) => Promise<T>,
+    configs: ResolvedConfig[],
+    run: (config: ResolvedConfig, budget: LlmBudget) => Promise<T>,
   ): Promise<T> {
     const budget = new LlmBudget(this.budgetMs);
+    let lastError: unknown;
 
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return await run(budget);
-      } catch (error) {
-        const wait = this.retryDelayAfter(error, attempt, budget);
-        if (wait === null) {
-          throw error;
+    for (let index = 0; index < configs.length; index += 1) {
+      const config = configs[index];
+
+      for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+        try {
+          return await run(config, budget);
+        } catch (error) {
+          lastError = error;
+          const step = this.decideAfterFailure(
+            error,
+            attempt,
+            budget,
+            index + 1 < configs.length,
+          );
+
+          if (step.action === 'fail') {
+            throw error;
+          }
+
+          if (step.action === 'next') {
+            this.logger.warn(
+              `${label}：${config.provider} 不可用（${llmErrorCode(error)}），改用 ${configs[index + 1].provider}`,
+            );
+            break;
+          }
+
+          this.logger.warn(
+            `${label}第 ${attempt} 次尝试失败（${llmErrorCode(error)}），${step.waitMs}ms 后重试`,
+          );
+          await this.sleep(step.waitMs);
         }
-        this.logger.warn(
-          `${label}第 ${attempt} 次尝试失败（${llmErrorCode(error)}），${wait}ms 后重试`,
-        );
-        await this.sleep(wait);
       }
     }
+
+    throw lastError;
   }
 
   /**
-   * 这次失败还值不值得再试：看错误类型、剩余次数、剩余预算。
-   * 返回 null 表示别再试了，把原始错误抛出去。
+   * 这次失败之后干什么：同一家再试一次、换下一家、还是直接认输。
+   *
+   * 顺序是「先原地重试，再换家」——限流和抖动往往当场就好，
+   * 而换厂商意味着换模型、换语气，能不动就不动。
    */
-  private retryDelayAfter(error: unknown, attempt: number, budget: LlmBudget): number | null {
-    if (!isRetryableLlmError(error) || attempt >= this.maxAttempts) {
-      return null;
+  private decideAfterFailure(
+    error: unknown,
+    attempt: number,
+    budget: LlmBudget,
+    hasNext: boolean,
+  ): { action: 'retry'; waitMs: number } | { action: 'next'; waitMs: 0 } | { action: 'fail' } {
+    if (isRetryableLlmError(error) && attempt < this.maxAttempts) {
+      // 厂商给了建议等待时间就听它的，但封一个上限，别被按在那儿
+      const suggested = retryAfterMsOf(error);
+      const waitMs = Math.min(suggested ?? this.backoffMs * attempt, MAX_BACKOFF_MS);
+
+      // 等完了还得留出起码一秒给下一次尝试，否则重试只是让用户多等一下同一个错误
+      if (budget.remainingMs > waitMs + 1000) {
+        return { action: 'retry', waitMs };
+      }
     }
 
-    const suggested = retryAfterMsOf(error);
-    const wait = Math.min(suggested ?? this.backoffMs * attempt, MAX_BACKOFF_MS);
-
-    // 等完了还得留出起码一秒给下一次尝试，否则重试只是让用户多等一下同一个错误
-    if (budget.remainingMs <= wait + 1000) {
-      return null;
+    if (hasNext && isFallbackableLlmError(error) && budget.remainingMs > 1000) {
+      return { action: 'next', waitMs: 0 };
     }
-    return wait;
+
+    return { action: 'fail' };
   }
 
   private sleep(ms: number): Promise<void> {

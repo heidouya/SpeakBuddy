@@ -38,6 +38,24 @@ export function isRetryableLlmError(error: unknown): boolean {
   return code ? RETRYABLE_CODES.has(code) : false;
 }
 
+/**
+ * 这家厂商不行了，换一家可能有救。
+ *
+ * 比「可重试」宽一点：密钥被拒、余额不足是这一家的问题，换家照样能干活；
+ * 「请求被拒」是请求本身的问题（材料太长），换谁都得拒，所以不换。
+ */
+const FALLBACKABLE_CODES = new Set([
+  ...RETRYABLE_CODES,
+  'llm_key_invalid',
+  'llm_server_key_invalid',
+  'llm_insufficient_balance',
+]);
+
+export function isFallbackableLlmError(error: unknown): boolean {
+  const code = llmErrorCode(error);
+  return code ? FALLBACKABLE_CODES.has(code) : false;
+}
+
 /** 厂商在 429 上给的建议等待时间，贴在异常上带出来 */
 const RETRY_AFTER = Symbol('llm.retryAfterMs');
 

@@ -357,3 +357,114 @@ describe('LlmService 的重试与预算', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('LlmService 的跨厂商回退', () => {
+  /** 主厂商 deepseek + 回退 moonshot，用来观察「换了家」 */
+  const chainEnv = {
+    LLM_API_KEY: 'sk-server-123456',
+    LLM_PROVIDER: 'deepseek',
+    LLM_FALLBACK_PROVIDERS: 'moonshot',
+    LLM_API_KEY_MOONSHOT: 'sk-moon-123456',
+    LLM_RETRY_BACKOFF_MS: '0',
+  };
+
+  function hosts(fetchMock: { mock: { calls: unknown[][] } }): string[] {
+    return fetchMock.mock.calls.map((call) => new URL(String(call[0])).host);
+  }
+
+  it('主厂商连续失败后换到回退厂商，用户拿到正常回复', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(503))
+      .mockResolvedValueOnce(errorResponse(503))
+      .mockResolvedValueOnce(okResponse('from kimi'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(chainEnv);
+    await expect(service.chat([{ role: 'user', content: 'hi' }])).resolves.toBe('from kimi');
+
+    expect(hosts(fetchMock)).toEqual([
+      'api.deepseek.com',
+      'api.deepseek.com',
+      'api.moonshot.cn',
+    ]);
+  });
+
+  it('密钥被拒也换家：这是这一家的问题，不是请求的问题', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(401))
+      .mockResolvedValueOnce(okResponse('from kimi'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(chainEnv);
+    await expect(service.chat([{ role: 'user', content: 'hi' }])).resolves.toBe('from kimi');
+
+    // 401 不原地重试，直接换下一家
+    expect(hosts(fetchMock)).toEqual(['api.deepseek.com', 'api.moonshot.cn']);
+  });
+
+  it('请求被拒（材料太长）不换家，换谁都得拒', async () => {
+    const fetchMock = vi.fn(async () => errorResponse(400));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(chainEnv);
+    await expect(
+      service.chat([{ role: 'user', content: 'hi' }]),
+    ).rejects.toSatisfy((error: unknown) => errorCode(error) === 'llm_bad_request');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('访客密钥只有他自己那一家，绝不偷偷换到站点厂商', async () => {
+    const fetchMock = vi.fn(async () => errorResponse(401));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(chainEnv);
+    await expect(
+      service.chat([{ role: 'user', content: 'hi' }], undefined, {
+        provider: 'zhipu',
+        apiKey: 'sk-visitor-123456',
+      }),
+    ).rejects.toSatisfy((error: unknown) => errorCode(error) === 'llm_key_invalid');
+
+    expect(hosts(fetchMock)).toEqual(['open.bigmodel.cn']);
+  });
+
+  it('流式：主厂商挂了也能无缝换到下一家', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(503))
+      .mockResolvedValueOnce(errorResponse(503))
+      .mockResolvedValueOnce(sseResponse([deltaLine('从 Kimi'), 'data: [DONE]\n\n']));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService(chainEnv);
+    const chunks = await collect(service.chatStream([{ role: 'user', content: 'hi' }]));
+
+    expect(chunks.join('')).toBe('从 Kimi');
+    expect(hosts(fetchMock).at(-1)).toBe('api.moonshot.cn');
+  });
+
+  it('回退厂商没配密钥就当没有，不会打空请求', async () => {
+    const fetchMock = vi.fn(async () => errorResponse(503));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = createService({ ...chainEnv, LLM_API_KEY_MOONSHOT: '' });
+    await expect(service.chat([{ role: 'user', content: 'hi' }])).rejects.toSatisfy(
+      (error: unknown) => errorCode(error) === 'llm_unavailable',
+    );
+
+    // 两次都在主厂商，没有跑去打没有密钥的那家
+    expect(hosts(fetchMock)).toEqual(['api.deepseek.com', 'api.deepseek.com']);
+  });
+
+  it('主厂商没配密钥、只配了回退时，服务端仍算「有密钥」', () => {
+    const service = createService({
+      LLM_PROVIDER: 'deepseek',
+      LLM_FALLBACK_PROVIDERS: 'moonshot',
+      LLM_API_KEY_MOONSHOT: 'sk-moon-123456',
+    });
+
+    expect(service.serverKeyConfigured).toBe(true);
+  });
+});
