@@ -51,7 +51,7 @@ npm run dev                # http://localhost:5173
 ## 模块进度
 
 - [x] 模块 1：工程骨架 + 前后端连通（`GET /api/health`）
-- [ ] 模块 2：虚拟形象组件 + 页面布局
+- [x] 模块 2：虚拟形象组件（`components/Avatar.vue`）+ 主页面布局
 - [ ] 模块 3：录音组件 + 浏览器 ASR 识别
 - [ ] 模块 4：会话存储 + LLM 代理对话
 - [ ] 模块 5：TTS 播放 + 字幕联动

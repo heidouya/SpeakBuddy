@@ -1,0 +1,114 @@
+<script setup lang="ts">
+import { useBackendHealth } from '@/composables/useBackendHealth'
+
+const { state, version, check } = useBackendHealth()
+</script>
+
+<template>
+  <header class="app-header">
+    <div class="brand">
+      <span class="logo">SB</span>
+      <div class="brand-text">
+        <strong>SpeakBuddy</strong>
+        <span>英语口语陪练</span>
+      </div>
+    </div>
+
+    <div class="health" :class="state">
+      <span class="dot" />
+      <span class="label">
+        {{
+          state === 'checking'
+            ? '检测中…'
+            : state === 'online'
+              ? `已连接 v${version}`
+              : '后端未连接'
+        }}
+      </span>
+      <button v-if="state === 'offline'" class="retry" type="button" @click="check">
+        重试
+      </button>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #8aa0ff, #4f6ef7);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  letter-spacing: 0.5px;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.brand-text strong {
+  font-size: 15px;
+}
+
+.brand-text span {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.health {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+}
+
+.health.online .dot {
+  background: var(--color-success);
+}
+
+.health.offline .dot {
+  background: var(--color-danger);
+}
+
+.retry {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+</style>

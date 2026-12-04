@@ -1,108 +1,213 @@
 <script setup lang="ts">
-import { useBackendHealth } from '@/composables/useBackendHealth'
+import { ref } from 'vue'
+import Avatar from '@/components/Avatar.vue'
+import AppHeader from '@/components/layout/AppHeader.vue'
+import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
 
-const { state: connection, version: serverVersion, check: checkBackend } = useBackendHealth()
+/**
+ * 形象状态由对话流程驱动，模块 3 接入录音后会随录音/播放切换。
+ * 现在固定 idle，先把组件契约跑通。
+ */
+const avatarStatus = ref<AvatarStatus>('idle')
 </script>
 
 <template>
-  <main class="page">
-    <header class="header">
-      <h1 class="title">SpeakBuddy</h1>
-      <p class="subtitle">网页版英语口语陪练 · 最小可用版</p>
-    </header>
+  <div class="app">
+    <AppHeader />
 
-    <section class="card">
-      <div class="status-row">
-        <span class="status-dot" :class="connection" />
-        <span class="status-text">
-          {{
-            connection === 'checking'
-              ? '正在检查后端服务…'
-              : connection === 'online'
-                ? `后端已连通（v${serverVersion}）`
-                : '后端未连通，请确认 server 已启动'
-          }}
-        </span>
-        <button class="retry" type="button" @click="checkBackend">重新检测</button>
-      </div>
-    </section>
-  </main>
+    <main class="workspace">
+      <!-- 主舞台：形象 + 字幕 + 操作区 -->
+      <section class="stage">
+        <div class="avatar-area">
+          <Avatar :status="avatarStatus" />
+          <p class="avatar-caption">{{ AVATAR_STATUS_TEXT[avatarStatus] }}</p>
+        </div>
+
+        <!-- TODO 模块 5：对话字幕列表（ChatHistory / ChatMessage 组件） -->
+        <div class="chat-area">
+          <p class="placeholder-text">对话字幕会显示在这里</p>
+        </div>
+
+        <!-- TODO 模块 3：录音按钮（Recorder 组件） -->
+        <div class="control-bar">
+          <button class="record-button" type="button" disabled>开始对话</button>
+          <span class="control-hint">录音功能在下一个模块接入</span>
+        </div>
+      </section>
+
+      <!-- 侧栏：学习材料 -->
+      <aside class="material">
+        <h2 class="panel-title">学习材料</h2>
+
+        <!-- TODO 模块 6：FileUpload 组件 -->
+        <div class="upload-placeholder">
+          <span class="upload-icon">+</span>
+          <span>上传 txt / pdf / docx</span>
+        </div>
+
+        <!-- TODO 模块 6：材料预览与清空 -->
+        <div class="preview-placeholder">
+          <p class="placeholder-text">解析出的材料会显示在这里</p>
+        </div>
+
+        <p class="panel-note">不上传材料也可以直接自由英文闲聊</p>
+      </aside>
+    </main>
+  </div>
 </template>
 
 <style scoped>
-.page {
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 64px 24px;
+.app {
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: 28px;
 }
 
-.header {
-  text-align: center;
+.workspace {
+  flex: 1;
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 32px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  gap: 20px;
+  align-items: stretch;
 }
 
-.title {
-  font-size: 34px;
-  letter-spacing: -0.5px;
-}
-
-.subtitle {
-  margin-top: 8px;
-  color: var(--color-text-muted);
-}
-
-.card {
+.stage,
+.material {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   padding: 24px;
+}
+
+.stage {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 
-.status-row {
+.avatar-area {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  padding-top: 8px;
 }
 
-.status-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--color-text-muted);
-  flex: none;
-}
-
-.status-dot.online {
-  background: var(--color-success);
-}
-
-.status-dot.offline {
-  background: var(--color-danger);
-}
-
-.status-text {
-  flex: 1;
-}
-
-.retry {
-  border: 1px solid var(--color-border);
-  background: transparent;
-  border-radius: var(--radius-md);
-  padding: 6px 12px;
+.avatar-caption {
   font-size: 13px;
   color: var(--color-text-muted);
-  cursor: pointer;
-  transition: border-color 0.2s, color 0.2s;
 }
 
-.retry:hover {
-  border-color: var(--color-primary);
+.chat-area {
+  flex: 1;
+  min-height: 180px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: #fbfcff;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.control-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.record-button {
+  min-width: 160px;
+  padding: 12px 28px;
+  border: none;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+  box-shadow: 0 8px 20px rgba(79, 110, 247, 0.28);
+}
+
+.record-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(79, 110, 247, 0.34);
+}
+
+.record-button:disabled {
+  background: #c9d2f4;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.control-hint {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.material {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panel-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.upload-placeholder {
+  border: 1.5px dashed #ccd4ee;
+  border-radius: var(--radius-md);
+  padding: 22px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  background: #fbfcff;
+}
+
+.upload-icon {
+  font-size: 20px;
+  line-height: 1;
   color: var(--color-primary);
+}
+
+.preview-placeholder {
+  flex: 1;
+  min-height: 140px;
+  border-radius: var(--radius-md);
+  background: #f6f7fb;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.placeholder-text {
+  color: #a2a8ba;
+  font-size: 13px;
+}
+
+.panel-note {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 860px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat-area {
+    min-height: 140px;
+  }
 }
 </style>
