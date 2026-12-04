@@ -44,11 +44,21 @@ describe('buildSystemPrompt', () => {
     expect(prompt.trimEnd().endsWith('Verwende niemals „Sie“.')).toBe(true);
   });
 
-  it('没有人称问题的语种不追加末尾提醒', () => {
+  it('没有人称问题的语种不追加目标语言提醒', () => {
     for (const code of ['en', 'ja', 'zh', 'ko'] as const) {
       const prompt = buildSystemPrompt(null, code);
-      expect(prompt.trimEnd().endsWith('chat freely about everyday topics.')).toBe(true);
+      // 最后一段就是规则列表，后面不再追加任何提醒
+      expect(prompt.split('\n\n').at(-1)?.startsWith('Rules:')).toBe(true);
+      expect(prompt).not.toMatch(/Rappel|Erinnerung/);
     }
+  });
+
+  it('追问约束放在规则列表最后，且点明回答里不许提问', () => {
+    const prompt = buildSystemPrompt(null, 'en');
+    const lastRule = prompt.split('\n').filter((line) => /^\d+\. /.test(line)).at(-1) ?? '';
+    expect(lastRule).toContain('Ask exactly one question');
+    expect(lastRule).toContain('Nothing comes after the closing question');
+    expect(prompt).toContain('The answer and the tip are statements');
   });
 
   it('材料与练习语种一致时不追加跨语言规则', () => {

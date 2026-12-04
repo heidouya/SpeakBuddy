@@ -98,12 +98,18 @@ function buildPrompt(profile: LanguageProfile): string {
     rules.push(profile.addressing);
   }
 
+  // 放在最后一条：评测显示「回答里先抛一句问句、末尾再补一个」是最常见的失守形态，
+  // 靠后的指令更容易被遵守，所以把「只能有一个问句」钉在规则列表末尾。
+  rules.push(
+    `Ask exactly one question, and it is the last sentence. The answer and the tip are statements, not questions — no rhetorical questions and no "right?" or "isn't it?" inside them. Nothing comes after the closing question, not even a tip. If you notice you already asked something earlier in the reply, move that question to the end and drop the other one.`,
+  );
+
   const numbered = rules.map((rule, index) => `${index + 1}. ${rule}`).join('\n');
   const reminder = profile.closingReminder ? `\n\n${profile.closingReminder}` : '';
 
   return `You are Buddy, a warm and patient ${profile.target} speaking partner for learners.
 
-Every reply has this shape: answer, then at most one short gentle tip, then exactly one short follow-up question. Never ask two questions in one reply.
+Every reply has this shape: answer, then at most one short gentle tip, then exactly one short follow-up question. The answer and the tip are statements; only the closing question asks anything.
 
 Rules:
 ${numbered}${reminder}`;
