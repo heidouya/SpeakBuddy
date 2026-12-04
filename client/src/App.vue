@@ -5,6 +5,7 @@ import ChatHistory from '@/components/ChatHistory.vue'
 import Recorder from '@/components/Recorder.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import type { AsrResult } from '@/services/asr.service'
+import { sendMessage } from '@/services/chat.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
 import { createMessage, type ChatMessage } from '@/types/chat'
 
@@ -12,27 +13,61 @@ const messages = ref<ChatMessage[]>([])
 /** 实时识别中、尚未定稿的文本 */
 const interimText = ref('')
 const recording = ref(false)
+/** 已发请求、等待模型回复 */
+const pending = ref(false)
+/** 会话 id，首次对话由后端创建后回填 */
+const sessionId = ref<string>()
+/** 接口错误提示，展示在输入区下方 */
+const chatError = ref('')
 
-/** 形象状态：目前只有「听」和「待机」，接模型后补 thinking / speaking */
-const avatarStatus = computed<AvatarStatus>(() => (recording.value ? 'listening' : 'idle'))
+/** 形象状态：优先反映「在思考」，其次「在听」，都没有就待机 */
+const avatarStatus = computed<AvatarStatus>(() => {
+  if (pending.value) {
+    return 'thinking'
+  }
+  return recording.value ? 'listening' : 'idle'
+})
 
 function handleStart(): void {
   recording.value = true
   interimText.value = ''
+  chatError.value = ''
 }
 
 function handleResult(result: AsrResult): void {
-  if (result.isFinal) {
-    messages.value.push(createMessage('user', result.transcript))
-    interimText.value = ''
+  if (!result.isFinal) {
+    interimText.value = result.transcript
     return
   }
-  interimText.value = result.transcript
+
+  interimText.value = ''
+  const text = result.transcript.trim()
+  if (!text) {
+    return
+  }
+
+  messages.value.push(createMessage('user', text))
+  void requestReply(text)
 }
 
 function handleEnd(): void {
   recording.value = false
   interimText.value = ''
+}
+
+async function requestReply(text: string): Promise<void> {
+  pending.value = true
+  chatError.value = ''
+
+  try {
+    const response = await sendMessage({ sessionId: sessionId.value, text })
+    sessionId.value = response.sessionId
+    messages.value.push(createMessage('assistant', response.reply))
+  } catch (error) {
+    chatError.value = error instanceof Error ? error.message : '网络异常，请稍后再试'
+  } finally {
+    pending.value = false
+  }
 }
 </script>
 
@@ -49,17 +84,19 @@ function handleEnd(): void {
         </div>
 
         <div class="chat-area">
-          <ChatHistory :messages="messages" :interim="interimText" />
+          <ChatHistory :messages="messages" :interim="interimText" :pending="pending" />
         </div>
 
         <div class="control-bar">
           <Recorder
+            :disabled="pending"
             @start="handleStart"
             @result="handleResult"
             @end="handleEnd"
             @error="handleEnd"
           />
-          <p class="control-hint">回复功能在模块 4 接入，当前只验证识别链路</p>
+          <p v-if="chatError" class="control-hint control-hint--error">{{ chatError }}</p>
+          <p v-else class="control-hint">语音回复在模块 5 接入，当前只有文字回复</p>
         </div>
       </section>
 
@@ -154,6 +191,10 @@ function handleEnd(): void {
 .control-hint {
   font-size: 12px;
   color: #a2a8ba;
+}
+
+.control-hint--error {
+  color: var(--color-danger);
 }
 
 .material {

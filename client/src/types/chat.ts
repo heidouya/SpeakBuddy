@@ -18,3 +18,16 @@ export function createMessage(role: MessageRole, text: string): ChatMessage {
     createdAt: Date.now(),
   }
 }
+
+/** POST /api/chat/message 的请求体 */
+export interface SendMessagePayload {
+  /** 首次对话不传，后端新建会话后返回 */
+  sessionId?: string
+  text: string
+}
+
+/** POST /api/chat/message 的响应 */
+export interface SendMessageResponse {
+  sessionId: string
+  reply: string
+}

@@ -40,8 +40,23 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   if (!response.ok) {
-    throw new ApiError(`请求失败（${response.status}）`, response.status)
+    throw new ApiError(await readErrorMessage(response), response.status)
   }
 
   return (await response.json()) as T
+}
+
+/**
+ * NestJS 的错误响应形如 { message: string | string[] }，
+ * 这里取出来直接展示，避免前端只能看到「请求失败（500）」这种无用信息。
+ */
+async function readErrorMessage(response: Response): Promise<string> {
+  const fallback = `请求失败（${response.status}）`
+  try {
+    const data = (await response.json()) as { message?: string | string[] }
+    const raw = Array.isArray(data.message) ? data.message.join('；') : data.message
+    return raw?.trim() || fallback
+  } catch {
+    return fallback
+  }
 }

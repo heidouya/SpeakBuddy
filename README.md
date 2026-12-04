@@ -13,15 +13,19 @@
 SpeakBuddy/
 ├── client/                 # 前端 Vue3 + Vite + TS
 │   └── src/
-│       ├── components/     # UI 组件（Avatar / Recorder / FileUpload / ChatMessage…）
-│       ├── services/       # http.ts 通用请求封装、health.service.ts、后续 asr/tts 封装
+│       ├── components/     # UI 组件（Avatar / Recorder / ChatHistory / layout…）
+│       ├── composables/    # 组合式函数（useBackendHealth）
+│       ├── services/       # http 封装、health、chat、asr
 │       ├── types/          # 与后端接口对齐的 TS 类型
 │       └── App.vue
 └── server/                 # 后端 NestJS
     └── src/
-        ├── modules/        # 业务模块，一个模块一个目录
-        │   └── health/     # 健康检查（已验证前后端连通）
-        └── main.ts         # 全局 /api 前缀、CORS
+        ├── modules/
+        │   ├── health/     # 健康检查 GET /api/health
+        │   ├── session/    # 内存会话存储（历史 + 材料）
+        │   ├── llm/        # OpenAI 兼容协议代理，密钥只在后端
+        │   └── chat/       # 对话接口 POST /api/chat/message
+        └── main.ts         # 全局 /api 前缀、CORS、参数校验
 ```
 
 ## 本地启动
@@ -45,15 +49,37 @@ npm run dev                # http://localhost:5173
 
 ### 环境变量
 
-后端可选：`PORT`（默认 3000）、`CORS_ORIGIN`（默认 `http://localhost:5173`）。
-大模型密钥在后续「LLM 代理模块」接入，同样只放后端。
+先复制模板：
+
+```bash
+cd server
+copy .env.example .env     # macOS / Linux 用 cp
+```
+
+| 变量 | 说明 |
+| --- | --- |
+| `LLM_API_KEY` | **必填**，大模型密钥，只放后端，不要提交到仓库 |
+| `LLM_BASE_URL` | 默认 `https://api.deepseek.com/v1`，换通义 / Kimi / OpenAI 只改这里 |
+| `LLM_MODEL` | 默认 `deepseek-chat` |
+| `LLM_MAX_TOKENS` | 默认 300，口语陪练不需要长回复 |
+| `LLM_TEMPERATURE` | 默认 0.7 |
+| `PORT` / `CORS_ORIGIN` | 默认 3000 / `http://localhost:5173` |
+
+没填 `LLM_API_KEY` 时服务能正常启动，但对话接口会返回 503 并提示原因，方便排查。
+
+## 接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health` | 健康检查 |
+| POST | `/api/chat/message` | 发送一句话，返回英文回复；首次不传 `sessionId`，响应里会返回新的 |
 
 ## 模块进度
 
 - [x] 模块 1：工程骨架 + 前后端连通（`GET /api/health`）
 - [x] 模块 2：虚拟形象组件（`components/Avatar.vue`）+ 主页面布局
 - [x] 模块 3：录音组件（`components/Recorder.vue`）+ 浏览器 ASR 识别（`services/asr.service.ts`）
-- [ ] 模块 4：会话存储 + LLM 代理对话
+- [x] 模块 4：会话存储 + LLM 代理对话（`POST /api/chat/message`）
 - [ ] 模块 5：TTS 播放 + 字幕联动
 - [ ] 模块 6：文件上传 + 后端解析（txt / pdf / docx）
 

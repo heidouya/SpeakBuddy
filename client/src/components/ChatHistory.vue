@@ -11,8 +11,10 @@ const props = withDefaults(
     messages: ChatMessage[]
     /** 正在识别、尚未定稿的实时文本 */
     interim?: string
+    /** 已发出请求、还在等模型回复 */
+    pending?: boolean
   }>(),
-  { interim: '' },
+  { interim: '', pending: false },
 )
 
 const scroller = ref<HTMLElement | null>(null)
@@ -25,7 +27,9 @@ async function scrollToBottom(): Promise<void> {
   }
 }
 
-watch(() => [props.messages.length, props.interim], scrollToBottom, { immediate: true })
+watch(() => [props.messages.length, props.interim, props.pending], scrollToBottom, {
+  immediate: true,
+})
 </script>
 
 <template>
@@ -47,6 +51,11 @@ watch(() => [props.messages.length, props.interim], scrollToBottom, { immediate:
     <div v-if="interim" class="bubble bubble--user bubble--interim">
       <span class="role">你</span>
       <p class="text">{{ interim }}</p>
+    </div>
+
+    <div v-if="pending" class="bubble bubble--assistant bubble--pending">
+      <span class="role">Buddy</span>
+      <p class="text">正在思考…</p>
     </div>
   </div>
 </template>
@@ -100,6 +109,11 @@ watch(() => [props.messages.length, props.interim], scrollToBottom, { immediate:
   opacity: 0.55;
 }
 
+.bubble--pending {
+  opacity: 0.65;
+  animation: breathe 1.4s ease-in-out infinite;
+}
+
 .role {
   font-size: 11px;
   opacity: 0.72;
@@ -108,5 +122,15 @@ watch(() => [props.messages.length, props.interim], scrollToBottom, { immediate:
 .text {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0.8;
+  }
 }
 </style>
