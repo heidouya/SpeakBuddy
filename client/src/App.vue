@@ -193,6 +193,7 @@ async function handleUpload(file: File): Promise<void> {
       text: result.text,
       charCount: result.charCount,
       truncated: result.truncated,
+      language: result.language,
     }
   } catch (error) {
     materialError.value = error instanceof Error ? error.message : '上传失败，请稍后再试'
@@ -306,6 +307,7 @@ async function handleClearMaterial(): Promise<void> {
         :material="material"
         :loading="materialLoading"
         :error="materialError"
+        :practice-language="language"
         :language-label="currentLanguage.label"
         class="material-column"
         @upload="handleUpload"

@@ -1,6 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import FileUpload from './FileUpload.vue'
-import type { MaterialState } from '@/types/material'
+import {
+  isMaterialLanguageMismatch,
+  MATERIAL_LANGUAGE_LABEL,
+  type MaterialState,
+} from '@/types/material'
+import type { LanguageCode } from '@/types/language'
 
 /**
  * 学习材料面板：无材料时显示上传区，有材料时显示预览与清空入口。
@@ -11,10 +17,18 @@ const props = withDefaults(
     material?: MaterialState | null
     loading?: boolean
     error?: string
+    /** 当前练习语种，用于判断材料是否跨语言 */
+    practiceLanguage?: LanguageCode
     /** 当前练习语种的中文名，用于空状态文案 */
     languageLabel?: string
   }>(),
-  { material: null, loading: false, error: '', languageLabel: '英语' },
+  {
+    material: null,
+    loading: false,
+    error: '',
+    practiceLanguage: 'en',
+    languageLabel: '英语',
+  },
 )
 
 const emit = defineEmits<{
@@ -24,6 +38,15 @@ const emit = defineEmits<{
 }>()
 
 const PREVIEW_LIMIT = 1200
+
+/** 材料与练习语种跨体系时的提示，比如中文材料配日语练习 */
+const crossLanguageNote = computed(() => {
+  const material = props.material
+  if (!material || !isMaterialLanguageMismatch(material.language, props.practiceLanguage)) {
+    return ''
+  }
+  return `材料是${MATERIAL_LANGUAGE_LABEL[material.language]}，会按${props.languageLabel}讲解和练习`
+})
 
 function preview(text: string): string {
   return text.length > PREVIEW_LIMIT ? `${text.slice(0, PREVIEW_LIMIT)}\n…` : text
@@ -48,6 +71,8 @@ function preview(text: string): string {
       <p v-if="props.material.truncated" class="truncated-note">
         文档较长，只保留了前 20000 字符用于对话
       </p>
+
+      <p v-if="crossLanguageNote" class="cross-language-note">{{ crossLanguageNote }}</p>
 
       <div class="preview">
         <pre>{{ preview(props.material.text) }}</pre>
@@ -142,6 +167,14 @@ function preview(text: string): string {
   font-size: 12px;
   color: #b07d00;
   background: #fffaeb;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.cross-language-note {
+  font-size: 12px;
+  color: #3f5bbd;
+  background: #f0f4ff;
   border-radius: 8px;
   padding: 6px 10px;
 }
