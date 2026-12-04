@@ -46,7 +46,7 @@ npm run eval              # 提示词评测，真实调用模型，需 server/.e
 
 # 前端
 cd client && npm run dev
-cd client && npx vue-tsc --noEmit     # 类型检查
+cd client && npm run typecheck     # 类型检查（vue-tsc -b）
 
 # 后端
 cd server && npm run build
@@ -74,6 +74,7 @@ cd server && npx vitest run
 
 ## 已知坑
 
+- **`vue-tsc --noEmit` 什么都不检查**：`client/tsconfig.json` 是 solution 风格（`"files": []` + 两个 references），直接 `--noEmit` 一个文件都不收，永远返回 0。类型检查一律用 `npm run typecheck`（即 `vue-tsc -b`）
 - **`npm install` 会失败**：npm 10 的 arborist bug（`Cannot read properties of null (reading 'edgesOut')`），`server/.npmrc` 已写 `legacy-peer-deps=true`，手工装包时也要带 `--legacy-peer-deps`
 - **ESM 循环引用不会在单测里暴露**：注入令牌（如 `LLM_PROVIDER`）若放在 module 文件里，controller 与 module 互相 import，只有真正起服务时才报 `Cannot access before initialization`。令牌统一放 `*.tokens.ts`；改完后端至少 `npm run build` 再起一次服务
 - **TS 6 不能再用 `baseUrl`**：`paths` 里写相对 tsconfig 的路径
