@@ -81,7 +81,7 @@ copy .env.example .env     # macOS / Linux 用 cp
 - [x] 模块 3：录音组件（`components/Recorder.vue`）+ 浏览器 ASR 识别（`services/asr.service.ts`）
 - [x] 模块 4：会话存储 + LLM 代理对话（`POST /api/chat/message`）
 - [x] 模块 5：TTS 播放 + 字幕逐句高亮（`services/tts.service.ts`）
-- [ ] 模块 6：文件上传 + 后端解析（txt / pdf / docx）
+- [x] 模块 6：文件上传 + 后端解析（txt / pdf / docx）
 
 ## 浏览器要求
 
