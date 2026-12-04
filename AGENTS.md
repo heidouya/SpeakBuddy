@@ -14,6 +14,7 @@ SpeakBuddy：网页版口语陪练。用户按住按钮说目标语言 → 浏�
 
 - 前端 `client/`：Vue 3 + Vite + TypeScript，`@` 指向 `src`
 - 后端 `server/`：NestJS + TypeScript（ESM），全局前缀 `/api`，端口 3000
+- 数据库：Postgres + Prisma 7（驱动适配器 `@prisma/adapter-pg`），只用于生词本；没配 `DATABASE_URL` 自动退回内存存储
 
 ```
 client/src/
@@ -31,7 +32,8 @@ server/src/
 │   ├── session/       内存会话（历史 + 材料），2 小时空闲清理
 │   ├── llm/           OpenAI 兼容代理：访客密钥按请求透传，厂商地址走白名单，流式含 tool_calls 累积
 │   ├── chat/          POST /api/chat/message、/stream，多语种提示词 + agent loop（agent.loop.ts）
-│   ├── tools/         工具注册表与 lookup_word（本地词表 words.data.ts，查不到降级给模型自答）
+│   ├── tools/         工具注册表与三个工具：lookup_word、save_vocab、list_vocab
+│   ├── vocab/         生词本存储：PrismaService + VocabStore（Postgres / 内存两个实现）
 │   ├── metrics/       调用流水与聚合指标（模型 + 工具），GET /api/metrics
 │   ├── rate-limit/    按 IP 的令牌桶，路由用 @RateLimit() 开启
 │   └── files/         上传解析 + 材料挂载/清空
@@ -56,6 +58,11 @@ cd client && npm run typecheck     # 类型检查（vue-tsc -b）
 # 后端
 cd server && npm run build
 cd server && npx vitest run
+
+# 数据库（生词本）
+cd server && npm run db:generate   # 生成 Prisma 客户端（npm install 的 postinstall 也会跑）
+cd server && npm run db:migrate    # 按 schema.prisma 建表 / 生成迁移，需先配 DATABASE_URL
+cd server && npm run db:studio     # 浏览器里看表
 ```
 
 环境变量：复制 `server/.env.example` 为 `server/.env` 后填 `LLM_API_KEY`。**站点自己的密钥只放 `.env`，永不进仓库、不进对话**；访客可以在页面设置面板里填自己的密钥，只存在他的浏览器里。
@@ -87,10 +94,12 @@ cd server && npx vitest run
 - **无头浏览器验证**：Chrome 起 `--remote-debugging-port` 会立刻退出，用 Edge；文件上传可走 CDP `DOM.setFileInputFiles`
 - **Vite 残留 command lock**：异常退出后再启动会报「Found another Vite dev process」，先按提示里的 PID 结束进程，必要时 `--bypass-lock`
 - **端口清理**：Windows 上 `taskkill` 可能报进程不存在但端口仍占用，用 `Get-NetTCPConnection -LocalPort 3000` 查 PID 再 `Stop-Process`
+- **Prisma 生成的客户端不在仓库里**：`server/src/generated/prisma` 已 gitignore，靠 `npm install` 的 `postinstall`（即 `prisma generate`）产出。拉下来构建报「找不到 `../../generated/prisma/client.js`」就是没生成，跑 `npm run db:generate`。generate 是纯本地操作，不需要连库
+- **Prisma 7 用驱动适配器**：`new PrismaClient({ adapter: new PrismaPg(url) })`，没有 `url` 的旧写法跑不起来；schema 里也没有 `url`，连接串来自 `prisma7.config.ts`（CLI）与 `ConfigService`（运行时）
 
 ## 不该进仓库的东西
 
-`.env` 与任何密钥、会话原始记录、截图、临时验证脚本、`testdata/` 素材。个人备忘放 `.local/`（已忽略）。
+`.env` 与任何密钥、会话原始记录、截图、临时验证脚本、`testdata/` 素材、`server/src/generated/`（Prisma 客户端）。个人备忘放 `.local/`（已忽略）。
 
 ## 开新项目时
 

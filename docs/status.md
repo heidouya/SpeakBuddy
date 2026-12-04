@@ -1,6 +1,6 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `366424b`
+> 最后更新：2026-12-05，对应提交 `14cbae7`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
 > 落后太多时 `npm run check:docs` 会提示。
 
@@ -67,12 +67,19 @@
 - 工具失败一律回填：不存在的工具名（`unknown_tool`）、参数不是合法 JSON（`bad_arguments`）、工具内部抛错（`tool_error`）、词表查不到（`miss`）都转成一条 observation 交给模型，整次对话不中断
 - 工具可观测：`GET /api/metrics` 多了 `tools` 段（总次数、ok/miss/error 分布、各工具次数、耗时分位、最近 10 条），页头指标面板里也有一块横条图。流式响应多一个 `tool` 事件（只有工具名、结局、耗时，不带参数与返回正文）
 - 实测（真实链路，DeepSeek）：问 `look` 的用法 → 先 `event: tool {"name":"lookup_word","outcome":"ok"}`，再正常流式回答；问 `serendipity`（词表里没有）→ `outcome: miss`，模型自己解释；闲聊「周末一般干嘛」→ 没有 tool 事件。`/api/metrics` 里 `tools: { total: 2, byOutcome: { ok: 1, miss: 1 } }`
+- 生词本两个工具：`save_vocab`（词 + 出处原句 + 可选出处备注）与 `list_vocab`（按时间倒序取 N 条，默认 10、上限 50）。出处句子必填——没语境的词条复习时用不上，所以缺句子时工具不硬存，而是回填一句让模型补齐
+- 存储：Prisma 7 + `@prisma/adapter-pg`，一张 `vocab_entries` 表，`(session_id, word, language)` 复合唯一，保存走 upsert（重复说「记一下 look」只更新出处）；没配 `DATABASE_URL` 时自动用进程内存实现，两个实现的对外行为一致（同词去重、时间倒序、每会话 200 条上限）
+- 存储抽象 `VocabStore`：工具只认 `save / list`，换存储不动工具；`kind` 字段与启动日志说明现在存在哪
+- 会话 id 落到 localStorage：刷新页面不再换 id，生词本按 id 归属才找得回来；服务端 `getOrCreate` 遇到不认识的 id 就按它建空会话（原来会另生成一个新 id，等于把词丢了）
+- 数据库连不上只打 error 日志、不拦启动；工具失败由 `ToolsService` 兜成 observation，聊天与朗读不受影响
+- 实测（真实链路，DeepSeek，未配库=内存存储）：同一 sessionId 下「存 borrow」→ `save_vocab ok`，「我存过什么」→ `list_vocab ok` 且答出 borrow；换新 sessionId 问同一句 → `list_vocab miss`，模型如实说列表是空的；`/api/metrics` 里 `tools.byTool: { save_vocab: 1, list_vocab: 2 }`
 
 ## 当前对外能力
 
 - 语种：English / 日本語 / 한국어 / Français / Deutsch
 - 大模型：访客自带（五家白名单）；站点 `.env` 配了 Key 则作为兜底，访客不填也能用
-- 工具：`lookup_word` 查词（本地词表 30 条，英日韩法德）；只有流式对话带工具
+- 工具：`lookup_word` 查词（本地词表 30 条，英日韩法德）、`save_vocab` 存生词、`list_vocab` 复习时取回生词；只有流式对话带工具
+- 生词本：按会话归属，会话 id 存在浏览器 localStorage，刷新后仍能找回；配了 `DATABASE_URL` 落 Postgres（Prisma 7），没配就是内存存储、重启即丢
 - 材料：txt / pdf / docx，单文件 5MB
 - 浏览器：推荐 Edge（语音识别走微软服务）
 
@@ -111,31 +118,41 @@
 - 工具调用只实测了 DeepSeek；Kimi / 通义 / GLM / OpenAI 的 function calling 遵守度与流式 `tool_calls` 分片方式差异未验证
 - 只测了英文查词，日韩法德的真实触发率与 `word` 参数是否带助词（如「눈치가」）尚未验证
 - 「该不该调工具」目前没有任何离线断言，只有人工问两句看有没有 `tool` 事件；正解是主线第 3 项的工具选择评测
+- Postgres 那条路**从未对真库跑过**：本机没有 Postgres 也没有 Docker，只验证到「Prisma 生成客户端、编译通过、无库时退回内存」。upsert 的复合唯一键、时区与 `createdAt` 排序只有单测层面的断言，第一次接真库要重跑一遍存 / 读 / 重复存
+- 生词本没有界面：词存进去了，但页面上看不到列表，只能让模型念出来；`list_vocab` 是唯一入口，换会话就换了一份生词本
+- 会话 id 是客户端自己带上来、服务端照单全收的，没有鉴权：知道别人的 id 就能读别人的生词本。生词本只放练习词汇这种低价值数据，等有了登录再换成用户 id
+- 内存实现每会话 200 条上限、超出直接丢弃；Prisma 实现没有这个上限，两边行为并不完全一致（只保证「单测覆盖的那几条」一致）
+- 两轮工具之后提示词的句式约束会松：实测出现过一句回复里两个问句（要求是每轮只追问一句），提示词层面没兜住，也没断言
 
 ## 下一步：工具调用与多步编排（主线）
 
 产品定位是「拿它找 agent 应用开发的工作」，所以这一块是简历主料，优先级高于持久化与扩样。计划拆成三个小单元，每个都能单独提交：
 
 1. ~~**打通 agent loop（一个工具）**~~（已完成，见上面「已完成」最后几条）
-2. **生词本（两个工具 + 状态）**：`save_vocab`（词 + 出处句子）与 `list_vocab`（复习时把生词带进上下文）。先落 JSON 文件，接口与之后的 SQLite 版本保持一致，换存储时不改上层。`ToolsService` 里加一行就能挂上去；`ToolContext` 已经带 `sessionId`，状态按会话分。
-3. **工具选择的离线评测**：复用 `server/eval/` 的判分器思路，用假模型响应断言「该调工具时调了、不该调时没调」，不花真钱；再补一小批真实调用看遵守度。现在 `runAgentLoop` 是纯函数、`callModel` 可替换，直接喂脚本化的假模型即可。
+2. ~~**生词本（两个工具 + 状态）**~~（已完成：`save_vocab` / `list_vocab` + Postgres/Prisma 存储 + 内存回退 + 会话 id 持久化。原计划的「先落 JSON 文件」作废，直接上 Postgres，理由见 `docs/decisions.md`）
+3. **工具选择的离线评测**（下一步）：复用 `server/eval/` 的判分器思路，用假模型响应断言「该调工具时调了、不该调时没调」「调错工具」「参数不合 schema」，不花真钱；再补一小批真实调用看遵守度。现在 `runAgentLoop` 是纯函数、`callModel` 可替换，直接喂脚本化的假模型即可。顺手把「两轮工具后只准一个问句」也做成断言。
+
+第 2 项的验收标准：词能存能读、跨会话隔离、重复存不重复、库挂了不影响聊天——前四条单测覆盖，最后一条靠「内存回退 + 工具错误转 observation」。**真库联调仍欠**：拿到 `DATABASE_URL` 后跑一次 `npm run db:migrate`，再存一次、读一次、重复存一次，确认复合唯一键与排序符合预期。
 
 第 1 项的验收标准（写进 PR 描述）：工具调用次数与耗时能从 `/api/metrics` 看到；工具失败时用户仍能拿到一句可读回复；单测覆盖「不该调时不调」「工具报错回填」「超出轮数上限停下」。三条都已满足，对应 `agent.loop.spec.ts` 与 `tools.service.spec.ts`。
 
 ## 其他候选（配套加分，排在主线之后）
 
-1. 会话与材料持久化（SQLite 起步，schema 避开 SQLite 特有语法），接口保持不变；顺带把 `sessionId` 存 localStorage，解决刷新即丢
-2. 材料语种按段落统计取众数，低于阈值标为未知
-3. 中文场景单独设计（用户群、界面语言、纠错口径）
-4. 评测扩样：51 个样本的抽样误差有 4 个百分点，要拿来对比提示词改动就得把批次或重复次数提上去；另可补「回声够不够短」的可判据
-5. 流式朗读的量：首字到开口的间隔该有数字（现在只有人工感受），顺手确认切句边界在真实回复里不切碎句子
-6. 限流的冷却目前按头一次 429 给的等待时间算：多个标签页共用一个 IP，一边被冷却时另一边不知道
+1. ~~会话与材料持久化~~：生词本已经落 Postgres，剩下的会话本身与上传材料仍在内存里按 2 小时清理；要继续就沿用 `VocabStore` 那套「接口 + 两个实现」的做法，别直接往 controller 里塞 Prisma
+2. 生词本界面：页面上一个小抽屉列出已存词条（`GET /api/vocab?sessionId=…` 之类的只读接口），点击标「已复习」
+3. pgvector：把词条与例句做 embedding，复习时按语义挑「近义 / 易混」的词，而不是只按时间倒序——这是当初选 Postgres 的主要理由，尚未设计
+4. 材料语种按段落统计取众数，低于阈值标为未知
+5. 中文场景单独设计（用户群、界面语言、纠错口径）
+6. 评测扩样：51 个样本的抽样误差有 4 个百分点，要拿来对比提示词改动就得把批次或重复次数提上去；另可补「回声够不够短」的可判据
+7. 流式朗读的量：首字到开口的间隔该有数字（现在只有人工感受），顺手确认切句边界在真实回复里不切碎句子
+8. 限流的冷却目前按头一次 429 给的等待时间算：多个标签页共用一个 IP，一边被冷却时另一边不知道
 
 ## 接手须知
 
 - 开新会话先读 `AGENTS.md` → 本文件 → `git log --oneline -15`，再跑一次 `npm run check:docs`
 - 本地领先 `origin/main` 若干提交，**尚未推送**；接手前先确认是不是有意为之
 - `server/.env` 里可能还留着已失效的 `LLM_TIMEOUT_MS`，现在读的是 `LLM_ATTEMPT_MS` 那几项，删掉即可
+- Prisma 客户端在 `server/src/generated/`（已 gitignore）：`npm install` 会跑 `postinstall` 自动生成，报找不到 `generated/prisma` 就手动 `npm run db:generate`。版本钉在 7.10.1——npm 上的 latest 是 8 的 RC，别顺手升
 - 开发进程（5173 / 3000）是手工用 `cmd /c "npm run dev:server > .local\devserver.log 2>&1"` 起的，新会话不保证还在跑；清理临时进程时别误伤这两个
 - 429 冷却那套（倒计时、禁用录音、到点恢复）只做过类型检查和构建，没有人工在页面上点过——首个要补的验证
 
@@ -143,6 +160,8 @@
 
 - 后端单测：`npm run test:server`（语种识别、提示词、会话、文件、健康检查、密钥优先级与错误码、SSE 解析与错误映射、重试分类与预算、限流令牌桶、指标聚合、评测判分器、agent 循环、词表查询）
 - 工具调用：`Invoke-WebRequest -Method Post -Uri http://localhost:3000/api/chat/stream -Body '{"text":"What does look mean?","language":"en"}'`，响应里出现 `event: tool` 且 `outcome: ok` 就说明通了；再问一句闲聊确认没有 `tool` 事件
+- 生词本：同一 `sessionId` 先发 `{"text":"Please save the word 'borrow' with the sentence 'Can I borrow your pen?'"}`，再发 `{"text":"What words have I saved?"}`，第二次应看到 `tool list_vocab outcome=ok` 且回答里只有 borrow；换个 `sessionId` 重发第二句，应变成 `outcome=miss`
+- 数据库：`cd server && npm run db:generate`（无需连库）→ 配好 `DATABASE_URL` 后 `npm run db:migrate` 建表 → `npm run db:studio` 直接看 `vocab_entries`。没配库时**预期**是内存存储，日志里会写明
 - 提示词评测：`npm run eval`（真实调用，需 `server/.env` 配好密钥；详见 `server/eval/README.md`）
 - 前端类型：`cd client && npm run typecheck`（必须带 `-b`；直接 `vue-tsc --noEmit` 因为 tsconfig 是 solution 风格，一个文件都不检查）
 - 文档新鲜度：`npm run check:docs`（落后超过 10 个提交会报错）
