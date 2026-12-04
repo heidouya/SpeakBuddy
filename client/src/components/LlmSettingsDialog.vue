@@ -43,6 +43,12 @@ const successText = ref('')
 const successTone = ref<'ok' | 'info'>('ok')
 /** 清除是两段式：第一下变成「确认清除？」，三秒没动就退回 */
 const confirmClear = ref(false)
+/**
+ * 每个厂商各记一份草稿。
+ * 密钥是按厂商签发的，切换时必须换掉输入框内容，否则会拿 A 的 Key 去请求 B；
+ * 记草稿是为了切回来时不丢刚输入的内容。
+ */
+const drafts = ref<Partial<Record<LlmProviderId, string>>>({})
 const keyInput = ref<HTMLInputElement | null>(null)
 
 const providers = computed<LlmProviderOption[]>(() => props.config?.providers ?? [])
@@ -56,6 +62,10 @@ const savedLabel = computed(
   () => providers.value.find((item) => item.id === props.saved?.provider)?.label ?? '自定义厂商',
 )
 const savedMask = computed(() => (props.saved ? maskKey(props.saved.apiKey) : ''))
+/** 已保存的那把是不是当前选中厂商的；不是就别让人以为它生效了 */
+const savedInUse = computed(
+  () => props.saved !== null && props.saved.provider === provider.value,
+)
 
 const canSubmit = computed(() => !testing.value && apiKey.value.trim().length > 0 && !!provider.value)
 
@@ -85,6 +95,7 @@ watch(
     successTone.value = 'ok'
     confirmClear.value = false
     reveal.value = false
+    drafts.value = {}
     provider.value = props.saved?.provider ?? props.defaultProvider ?? props.config?.defaultProvider ?? null
     apiKey.value = props.saved?.apiKey ?? ''
 
@@ -109,6 +120,26 @@ onBeforeUnmount(() => {
   document.body.style.overflow = ''
 })
 
+/** 切厂商：先把当前输入收进草稿，再换上目标厂商自己的内容 */
+function selectProvider(next: LlmProviderId): void {
+  if (next === provider.value || testing.value) {
+    return
+  }
+
+  if (provider.value) {
+    drafts.value[provider.value] = apiKey.value
+  }
+
+  provider.value = next
+  // 目标厂商有草稿就用草稿，没有就只在「存的就是这家」时回填，否则留空
+  apiKey.value = drafts.value[next] ?? (props.saved?.provider === next ? props.saved.apiKey : '')
+  error.value = ''
+  successText.value = ''
+  successTone.value = 'ok'
+  confirmClear.value = false
+  reveal.value = false
+}
+
 async function submit(): Promise<void> {
   if (!canSubmit.value || !provider.value) {
     if (!apiKey.value.trim()) {
@@ -127,6 +158,7 @@ async function submit(): Promise<void> {
 
   try {
     const result = await verifyLlmKey(settings)
+    drafts.value[settings.provider] = settings.apiKey
     emit('saved', settings)
     successText.value = `已连接 ${result.providerLabel} · ${result.model}（${result.latencyMs}ms）`
     testing.value = false
@@ -164,6 +196,7 @@ function requestClear(): void {
   emit('cleared')
 
   // 清完不关窗：多数人是为了换一把，留着输入框直接填
+  drafts.value = {}
   apiKey.value = ''
   error.value = ''
   successTone.value = 'info'
@@ -235,7 +268,8 @@ function onOverlayClick(event: MouseEvent): void {
                   type="button"
                   role="radio"
                   :aria-checked="provider === item.id"
-                  @click="provider = item.id"
+                  :disabled="testing"
+                  @click="selectProvider(item.id)"
                 >
                   <span class="radio" aria-hidden="true" />
                   <span class="provider-main">
@@ -282,10 +316,11 @@ function onOverlayClick(event: MouseEvent): void {
                 </button>
               </div>
               <!-- 已保存时给出明确状态条，清除入口就在这里，不用去角落里找 -->
-              <div v-if="hasSaved" class="saved-bar">
+              <div v-if="hasSaved" class="saved-bar" :class="{ 'is-inactive': !savedInUse }">
                 <span class="saved-dot" aria-hidden="true" />
                 <span class="saved-text">
                   已保存 <strong>{{ savedLabel }}</strong> · {{ savedMask }}
+                  <span v-if="!savedInUse" class="saved-note">（未使用）</span>
                 </span>
                 <button
                   class="clear-btn"
@@ -311,10 +346,10 @@ function onOverlayClick(event: MouseEvent): void {
                 </button>
               </div>
 
-              <p v-if="selected && !hasSaved" class="field-hint">
-                还没有密钥？
+              <p v-if="selected && (!hasSaved || !savedInUse)" class="field-hint">
+                去
                 <a :href="selected.keyUrl" target="_blank" rel="noopener noreferrer">
-                  去 {{ selected.label }} 申请 ↗
+                  {{ selected.label }} 申请一个 Key ↗
                 </a>
                 （一般以 {{ selected.keyPrefix || '字母或数字' }} 开头）
               </p>
@@ -462,6 +497,10 @@ function onOverlayClick(event: MouseEvent): void {
 .provider:hover {
   border-color: var(--color-border-strong);
   background: var(--color-surface-hover);
+}
+
+.provider:disabled {
+  cursor: default;
 }
 
 .provider.is-active {
@@ -690,6 +729,21 @@ function onOverlayClick(event: MouseEvent): void {
   color: var(--color-text);
 }
 
+/* 存的是别家的密钥：圆点褪色 + 文案里标「当前未使用」，避免以为已经配好 */
+.saved-bar.is-inactive {
+  background: var(--color-surface-sunken);
+}
+
+.saved-bar.is-inactive .saved-dot {
+  background: var(--color-text-faint);
+}
+
+.saved-note {
+  color: var(--color-text-faint);
+  /* 宁可整个换到下一行，也别在「未使/用」中间断开 */
+  white-space: nowrap;
+}
+
 .clear-btn {
   flex: none;
   margin-left: auto;
@@ -785,6 +839,12 @@ function onOverlayClick(event: MouseEvent): void {
   /* 窄屏没地方放模型名，藏起来，选中状态靠底色和圆点表达 */
   .provider-model {
     display: none;
+  }
+
+  /* 状态条允许折行，别把「当前未使用」截掉 */
+  .saved-text {
+    white-space: normal;
+    line-height: 1.45;
   }
 
   .dialog-enter-from .panel,
