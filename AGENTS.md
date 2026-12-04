@@ -1,0 +1,83 @@
+# AGENTS.md
+
+给接手的 AI 或新协作者看的入口文件。**先读这份，再读 `docs/status.md`，最后看 `git log --oneline -15`。**
+
+## 项目是什么
+
+SpeakBuddy：网页版口语陪练。用户按住按钮说目标语言 → 浏览器识别成文字 → 后端代理大模型生成回复 → 浏览器朗读并同步字幕。支持上传 txt / pdf / docx 作为练习材料。
+
+定位是最小可用版，刻意不做：发音打分、数字人唇动、登录、数据库持久化、支付、流式语音。
+
+## 技术栈与结构
+
+- 前端 `client/`：Vue 3 + Vite + TypeScript，`@` 指向 `src`
+- 后端 `server/`：NestJS + TypeScript（ESM），全局前缀 `/api`，端口 3000
+
+```
+client/src/
+├── components/        Avatar（虚拟形象）、Recorder（录音）、ChatHistory（字幕）、
+│                      MaterialPanel / FileUpload（材料）、layout/（AppHeader、LanguageSelect）
+├── composables/       useBackendHealth
+├── services/          http、health、chat、file、asr、tts
+├── types/             avatar、chat、health、language、material、speech-recognition
+└── utils/             text（按语种断句）
+
+server/src/
+├── common/            language-detect（材料语种轻量识别）
+├── modules/
+│   ├── health/        GET /api/health
+│   ├── session/       内存会话（历史 + 材料），2 小时空闲清理
+│   ├── llm/           OpenAI 兼容协议代理，密钥只在后端
+│   ├── chat/          POST /api/chat/message，含多语种提示词
+│   └── files/         上传解析 + 材料挂载/清空
+└── main.ts            全局前缀、CORS、参数校验
+```
+
+## 常用命令
+
+```bash
+# 根目录
+npm run dev:client        # 前端 5173
+npm run dev:server        # 后端 3000（watch）
+npm run build             # 两端构建
+npm run test:server       # 后端单测（vitest）
+
+# 前端
+cd client && npm run dev
+cd client && npx vue-tsc --noEmit     # 类型检查
+
+# 后端
+cd server && npm run build
+cd server && npx vitest run
+```
+
+环境变量：复制 `server/.env.example` 为 `server/.env` 后填 `LLM_API_KEY`。**密钥只放 `.env`，永不进仓库、不进对话。**
+
+## 协作约定
+
+1. 提交信息用中文 Conventional Commits（`feat` / `fix` / `docs` / `style` / `refactor` / `perf` / `chore` / `test`）
+2. 细粒度提交：一个最小单元一次提交，不攒大块
+3. 写完小单元直接提交，不必等确认
+4. **每完成一个单元，同步更新 `docs/status.md`**（进度、下一步、已知限制）
+5. 做出非显然的取舍时，在 `docs/decisions.md` 追加一条，两三行讲清为什么
+6. 状态与决策里只写工程事实：不写本机绝对路径、内网地址、密钥、成本推算、个人信息
+
+## 加一个语种的步骤
+
+1. `client/src/types/language.ts` 加一条：显示名、`asrLang`、`ttsLang`、`terminators`、示例句、`released`
+2. `client/src/services/tts.service.ts` 的 `PREFERRED_VOICE_HINTS` 加该语种常见音色名
+3. `server/src/modules/chat/chat.prompt.ts` 的 `SUPPORTED_LANGUAGES` 与 `PROFILES` 加该语种档案（纠错重点、口语风格、纠错标签）
+4. `released: false` 先用 `?lang=xx` 验证识别、断句、朗读、字幕，确认后再置 `true`
+
+## 已知坑
+
+- **`npm install` 会失败**：npm 10 的 arborist bug（`Cannot read properties of null (reading 'edgesOut')`），`server/.npmrc` 已写 `legacy-peer-deps=true`，手工装包时也要带 `--legacy-peer-deps`
+- **TS 6 不能再用 `baseUrl`**：`paths` 里写相对 tsconfig 的路径
+- **语音识别和朗读依赖浏览器与系统**：推荐 Edge；Chrome 的识别服务依赖 Google，国内可能报 `network`。设备没装对应语音包时朗读会提示「只能看文字」，这是预期行为，不要用别的语种音色兜底
+- **无头浏览器验证**：Chrome 起 `--remote-debugging-port` 会立刻退出，用 Edge；文件上传可走 CDP `DOM.setFileInputFiles`
+- **Vite 残留 command lock**：异常退出后再启动会报「Found another Vite dev process」，先按提示里的 PID 结束进程，必要时 `--bypass-lock`
+- **端口清理**：Windows 上 `taskkill` 可能报进程不存在但端口仍占用，用 `Get-NetTCPConnection -LocalPort 3000` 查 PID 再 `Stop-Process`
+
+## 不该进仓库的东西
+
+`.env` 与任何密钥、会话原始记录、截图、临时验证脚本、`testdata/` 素材。个人备忘放 `.local/`（已忽略）。
