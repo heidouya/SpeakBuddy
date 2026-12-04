@@ -29,3 +29,6 @@ Thumbs.db
 # 缓存
 .vite/
 .nest/
+
+# 个人备忘与本地临时文件，不进仓库
+.local/
