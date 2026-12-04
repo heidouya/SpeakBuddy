@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ChatModule } from './modules/chat/chat.module.js';
+import { FilesModule } from './modules/files/files.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 
 /**
  * 根模块只负责装配子模块，业务逻辑一律下沉到 src/modules 下的独立模块。
- * 当前挂载：健康检查、对话（会话 + 大模型代理）。
+ * 当前挂载：健康检查、对话（会话 + 大模型代理）、文件（上传 + 解析）。
  */
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { HealthModule } from './modules/health/health.module.js';
     ConfigModule.forRoot({ isGlobal: true }),
     HealthModule,
     ChatModule,
+    FilesModule,
   ],
 })
 export class AppModule {}
