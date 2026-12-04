@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Avatar from '@/components/Avatar.vue'
 import ChatHistory from '@/components/ChatHistory.vue'
 import MaterialPanel from '@/components/MaterialPanel.vue'
@@ -45,6 +45,17 @@ const currentLanguage = computed(() => findLanguage(language.value))
 /** 切换语种后的一次性提示，比如缺语音包 */
 const languageNotice = ref('')
 
+/** 提示是一次性的，几秒后自己退场，免得和录音区的说明叠在一起 */
+const NOTICE_DURATION = 4500
+let noticeTimer: number | undefined
+watch(languageNotice, (text) => {
+  window.clearTimeout(noticeTimer)
+  if (!text) return
+  noticeTimer = window.setTimeout(() => {
+    languageNotice.value = ''
+  }, NOTICE_DURATION)
+})
+
 /** 是否自动朗读回复，用户可随时关掉 */
 const autoSpeak = ref(true)
 const speaking = ref(false)
@@ -60,6 +71,14 @@ const avatarStatus = computed<AvatarStatus>(() => {
     return 'speaking'
   }
   return recording.value ? 'listening' : 'idle'
+})
+
+/** 输入区下方那行提示只占一个位置，按优先级挑一条显示 */
+const hint = computed<{ text: string; tone: 'error' | 'muted' } | null>(() => {
+  if (chatError.value) return { text: chatError.value, tone: 'error' }
+  if (speaking.value) return { text: '正在朗读，读完就能继续说话', tone: 'muted' }
+  if (languageNotice.value) return { text: languageNotice.value, tone: 'muted' }
+  return null
 })
 
 function handleStart(): void {
@@ -179,7 +198,10 @@ async function changeLanguage(value: LanguageCode): Promise<void> {
 }
 
 // 离开页面时一定要停掉，否则语音会继续念
-onBeforeUnmount(stopSpeaking)
+onBeforeUnmount(() => {
+  window.clearTimeout(noticeTimer)
+  stopSpeaking()
+})
 
 async function handleUpload(file: File): Promise<void> {
   materialLoading.value = true
@@ -296,9 +318,19 @@ async function handleClearMaterial(): Promise<void> {
             @end="handleEnd"
             @error="handleEnd"
           />
-          <p v-if="chatError" class="control-hint control-hint--error">{{ chatError }}</p>
-          <p v-else-if="speaking" class="control-hint">正在朗读，读完就能继续说话</p>
-          <p v-else-if="languageNotice" class="control-hint">{{ languageNotice }}</p>
+          <!-- 提示位高度固定，换文案时只做淡入淡出，不顶动按钮 -->
+          <div class="hint-slot">
+            <Transition name="hint" mode="out-in">
+              <p
+                v-if="hint"
+                :key="hint.text"
+                class="control-hint"
+                :class="{ 'control-hint--error': hint.tone === 'error' }"
+              >
+                {{ hint.text }}
+              </p>
+            </Transition>
+          </div>
         </div>
       </section>
 
@@ -408,6 +440,29 @@ async function handleClearMaterial(): Promise<void> {
   height: 19px;
 }
 
+.hint-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 20px;
+  text-align: center;
+}
+
+.hint-enter-active,
+.hint-leave-active {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.hint-enter-from {
+  opacity: 0;
+  transform: translateY(3px);
+}
+
+.hint-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
 .control-hint {
   font-size: 12px;
   color: #a2a8ba;
@@ -415,6 +470,13 @@ async function handleClearMaterial(): Promise<void> {
 
 .control-hint--error {
   color: var(--color-danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint-enter-active,
+  .hint-leave-active {
+    transition: none;
+  }
 }
 
 .material-column {
