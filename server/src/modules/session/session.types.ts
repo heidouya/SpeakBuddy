@@ -33,6 +33,8 @@ export interface ChatSession {
   createdAt: number
   updatedAt: number
   material: SessionMaterial
+  /** 早期对话的滚动摘要；没有可压缩的历史时为 null */
+  summary: string | null
   /** 对话历史，按时间先后排列 */
   turns: ChatTurn[]
 }

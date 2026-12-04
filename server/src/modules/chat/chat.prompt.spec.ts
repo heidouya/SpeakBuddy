@@ -109,4 +109,39 @@ describe('buildChatMessages', () => {
     expect(messages).toHaveLength(4);
     expect(messages[3]?.content).toBe('How are you?');
   });
+
+  it('有摘要时在主 system 之后插一条摘要 system 消息', () => {
+    const messages = buildChatMessages({
+      material: null,
+      language: 'en',
+      history: [{ role: 'user', content: 'Hello' }],
+      summary: 'Learner is named Lin and likes coffee.',
+      userText: 'How are you?',
+    });
+
+    expect(messages[1]?.role).toBe('system');
+    expect(messages[1]?.content).toContain('Earlier conversation summary');
+    expect(messages[1]?.content).toContain('Lin');
+    expect(messages[2]?.content).toBe('Hello');
+  });
+
+  it('摘要为 null 或空串时不插摘要消息', () => {
+    const withoutSummary = buildChatMessages({
+      material: null,
+      language: 'en',
+      history: [{ role: 'user', content: 'Hello' }],
+      summary: null,
+      userText: 'How are you?',
+    });
+    expect(withoutSummary[1]?.content).toBe('Hello');
+
+    const emptySummary = buildChatMessages({
+      material: null,
+      language: 'en',
+      history: [{ role: 'user', content: 'Hello' }],
+      summary: '   ',
+      userText: 'How are you?',
+    });
+    expect(emptySummary[1]?.content).toBe('Hello');
+  });
 });

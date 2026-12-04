@@ -18,6 +18,7 @@ interface SessionRow {
   materialKind: string | null;
   materialText: string | null;
   materialUploadedAt: Date | null;
+  summary: string | null;
 }
 
 interface MessageRow {
@@ -108,11 +109,19 @@ export class PrismaSessionStore implements SessionStore {
     return this.load(id);
   }
 
+  async setSummary(id: string, summary: string | null): Promise<void> {
+    await this.prisma.client.session.upsert({
+      where: { id },
+      create: { id, summary },
+      update: { summary },
+    });
+  }
+
   async resetTurns(id: string): Promise<ChatSession> {
     await this.prisma.client.message.deleteMany({ where: { sessionId: id } });
     await this.prisma.client.session.update({
       where: { id },
-      data: { lastActiveAt: new Date() },
+      data: { summary: null, lastActiveAt: new Date() },
     });
     return this.load(id);
   }
@@ -154,6 +163,7 @@ export class PrismaSessionStore implements SessionStore {
         createdAt: Date.now(),
         updatedAt: Date.now(),
         material: { ...EMPTY_MATERIAL },
+        summary: null,
         turns: [],
       };
     }
@@ -174,6 +184,7 @@ export class PrismaSessionStore implements SessionStore {
       createdAt: row.createdAt.getTime(),
       updatedAt: row.lastActiveAt.getTime(),
       material: toMaterial(row),
+      summary: row.summary,
       turns,
     };
   }

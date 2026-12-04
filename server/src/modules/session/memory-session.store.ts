@@ -32,6 +32,7 @@ export class MemorySessionStore implements SessionStore {
       createdAt: now,
       updatedAt: now,
       material: { ...EMPTY_MATERIAL },
+      summary: null,
       turns: [],
     };
     this.sessions.set(resolved, session);
@@ -56,9 +57,15 @@ export class MemorySessionStore implements SessionStore {
     return session;
   }
 
+  async setSummary(id: string, summary: string | null): Promise<void> {
+    const session = await this.getOrCreate(id);
+    session.summary = summary;
+  }
+
   async resetTurns(id: string): Promise<ChatSession> {
     const session = await this.getOrCreate(id);
     session.turns = [];
+    session.summary = null;
     session.updatedAt = Date.now();
     return session;
   }

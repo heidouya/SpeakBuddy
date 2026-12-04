@@ -57,7 +57,7 @@ describe('SessionStore（内存实现）', () => {
     expect(cleared?.turns.length).toBe(1);
   });
 
-  it('resetTurns 清空对话但保留材料', async () => {
+  it('resetTurns 清空对话但保留材料，摘要一并清空', async () => {
     const session = await store.getOrCreate();
     await store.setMaterial(session.id, {
       name: 'a.txt',
@@ -66,10 +66,21 @@ describe('SessionStore（内存实现）', () => {
       uploadedAt: Date.now(),
     });
     await store.appendTurn(session.id, 'user', 'Hi');
+    await store.setSummary(session.id, 'Learner is named Lin.');
 
     const reset = await store.resetTurns(session.id);
     expect(reset.turns).toEqual([]);
     expect(reset.material.text).toBe('material');
+    expect(reset.summary).toBeNull();
+  });
+
+  it('setSummary 写入摘要，传 null 清空', async () => {
+    const session = await store.getOrCreate();
+    await store.setSummary(session.id, 'Likes coffee.');
+    expect((await store.find(session.id))?.summary).toBe('Likes coffee.');
+
+    await store.setSummary(session.id, null);
+    expect((await store.find(session.id))?.summary).toBeNull();
   });
 
   it('trimTurns 只保留最近 max 条，从最早开始删', async () => {

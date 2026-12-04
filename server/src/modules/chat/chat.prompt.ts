@@ -198,21 +198,35 @@ export function buildSystemPrompt(
 ${buildMaterialSection(material, language)}`;
 }
 
-/** 组装完整请求：system + 最近若干轮历史 + 本轮用户输入 */
+/** 组装完整请求：system + 可选早期摘要 + 最近若干轮历史 + 本轮用户输入 */
 export function buildChatMessages(options: {
   material: string | null;
   language?: LanguageCode;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   userText: string;
+  /** 早期对话的滚动摘要；没有可压缩历史时为 null */
+  summary?: string | null;
   /** 这一轮允许调工具时，提示词里要讲清「先查再答」 */
   tools?: boolean;
 }): LlmMessage[] {
-  const { material, language = 'en', history, userText, tools } = options;
+  const { material, language = 'en', history, userText, summary, tools } = options;
   const recent = history.slice(-CONTEXT_TURNS);
 
-  return [
+  const messages: LlmMessage[] = [
     { role: 'system', content: buildSystemPrompt(material, language, { tools }) },
+  ];
+
+  if (summary?.trim()) {
+    messages.push({
+      role: 'system',
+      content: `Earlier conversation summary (older messages omitted):\n${summary.trim()}`,
+    });
+  }
+
+  messages.push(
     ...recent.map<LlmMessage>((turn) => ({ role: turn.role, content: turn.content })),
     { role: 'user', content: userText },
-  ];
+  );
+
+  return messages;
 }

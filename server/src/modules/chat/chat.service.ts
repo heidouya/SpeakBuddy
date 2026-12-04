@@ -1,12 +1,13 @@
-import { BadGatewayException, Inject, Injectable } from '@nestjs/common';
+import { BadGatewayException, Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LLM_PROVIDER } from '../llm/llm.tokens.js';
 import type { LlmCredentials, LlmProvider } from '../llm/llm.types.js';
 import { SessionService } from '../session/session.service.js';
-import type { ChatSession } from '../session/session.types.js';
+import type { ChatSession, ChatTurn } from '../session/session.types.js';
 import { ToolsService } from '../tools/tools.service.js';
 import { runAgentLoop } from './agent.loop.js';
 import { buildChatMessages, type LanguageCode } from './chat.prompt.js';
+import { buildSummaryMessages, capSummary, shouldCompact, splitRecent } from './compaction.js';
 import type { SendMessageDto } from './dto/send-message.dto.js';
 import type { TranslateDto } from './dto/translate.dto.js';
 import { buildTranslateMessages } from './translate.prompt.js';
@@ -35,6 +36,7 @@ const TOOL_FALLBACK: Record<LanguageCode, string> = {
 
 @Injectable()
 export class ChatService {
+  private readonly logger = new Logger(ChatService.name);
   private readonly maxToolRounds: number;
 
   constructor(
@@ -54,16 +56,57 @@ export class ChatService {
    * 这条路不带工具：`chat()` 只回一段文本，拿不到 tool_calls 就没法续第二轮。
    * 需要工具能力请走 `streamMessage`——前端的正常路径本来就是流式。
    */
+  /**
+   * 拼装本轮上下文：最近原话 + 早期滚动摘要。
+   * 摘要只在旧对话攒够一批时重算；失败沿用旧摘要，不挡正常回复。
+   */
+  private async prepareContext(
+    session: ChatSession,
+    language: LanguageCode,
+    credentials?: LlmCredentials,
+  ): Promise<{ summary: string | null; recent: ChatTurn[] }> {
+    const { recent, stale } = splitRecent(session.turns);
+    let summary = session.summary;
+
+    if (shouldCompact(session.turns, summary)) {
+      try {
+        const merged = await this.llm.chat(
+          buildSummaryMessages(summary, stale, language),
+          { temperature: 0.2, maxTokens: 200 },
+          credentials,
+        );
+        const capped = capSummary(merged);
+        if (capped) {
+          summary = capped;
+          await this.sessions.setSummary(session.id, capped);
+        }
+      } catch (error) {
+        // 摘要失败不挡回复：沿用旧摘要（或纯窗口），下一轮再试
+        this.logger.warn(
+          `上下文摘要生成失败（${error instanceof Error ? error.message : String(error)}），沿用现有上下文`,
+        );
+      }
+    }
+
+    return { summary, recent };
+  }
+
   async sendMessage(
     dto: SendMessageDto,
     credentials?: LlmCredentials,
   ): Promise<SendMessageResult> {
     const session = await this.sessions.getOrCreate(dto.sessionId);
+    const { summary, recent } = await this.prepareContext(
+      session,
+      dto.language ?? 'en',
+      credentials,
+    );
 
     const messages = buildChatMessages({
       material: session.material.text,
       language: dto.language,
-      history: session.turns,
+      history: recent,
+      summary,
       userText: dto.text,
     });
 
@@ -93,11 +136,13 @@ export class ChatService {
     const session = await this.sessions.getOrCreate(dto.sessionId);
     const language = dto.language ?? 'en';
     const tools = this.tools.getDefinitions();
+    const { summary, recent } = await this.prepareContext(session, language, credentials);
 
     const messages = buildChatMessages({
       material: session.material.text,
       language,
-      history: session.turns,
+      history: recent,
+      summary,
       userText: dto.text,
       tools: tools.length > 0,
     });
