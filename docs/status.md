@@ -158,7 +158,7 @@
 2. ~~**生词本（两个工具 + 状态）**~~（已完成：`save_vocab` / `list_vocab` + Postgres/Prisma 存储 + 内存回退 + 会话 id 持久化。原计划的「先落 JSON 文件」作废，直接上 Postgres，理由见 `docs/decisions.md`）
 3. ~~**工具选择的离线评测**~~（已完成：离线管路断言 13 条 + 真实跑批 11 条，`npm run eval:tools`；基线与失败项见上面「已完成」）
 
-主线三项都落地了，之后又补了生词本界面与 pgvector 语义复习。下一个单元从「其他候选」里挑，建议顺序：会话与材料持久化 → 评测扩样 → 生词本从只读变可操作（删除 / 标已复习）。
+主线三项都落地了，之后又补了生词本界面与 pgvector 语义复习（含真库联调）。下一个单元定为**会话与材料持久化**，具体到表结构、要改的文件和验收标准见下面「下一单元」一节。
 
 pgvector 单元遗留的欠账已结掉一半：真库已联调（Supabase，迁移、存词、`<=>` 检索、智谱 `embedding-2` 全部实测通过）。剩下的：① 数据量太小，HNSW 索引是否真被规划器用上还看不出来；② 语义质量（同场景的词是不是真能聚到一起）只用两个词验过，要存上一二十个不同场景的词再看。
 
@@ -168,13 +168,50 @@ pgvector 单元遗留的欠账已结掉一半：真库已联调（Supabase，迁
 
 第 2 项遗留的欠账已结：`DATABASE_URL` 配的是 Supabase 云库（悉尼区），迁移与生词本读写都在真库上跑过一遍。
 
+## 下一单元：会话与材料持久化（未开工）
+
+**为什么先做这个**：现在对话历史与上传材料全在进程内存里，后端重启或空闲两小时就没了，演示时最尴尬。技术上真正值钱的是随之而来的上下文管理（下一单元「上下文压缩」），而不是多一张表。
+
+**决定（已定，不必再讨论）**：
+- 存 **Postgres**，与生词本同一个库、同一个 Prisma 客户端；没配 `DATABASE_URL` 仍退回内存实现，对外行为一致。
+- 材料**只存解析后的正文**（上限 2 万字符，`text` 列够用），**不存 PDF/docx 二进制**——原始文件将来走对象存储，库里只放 key，这一步现在不做。
+- 清理策略从「内存 2 小时空闲清理」改成「90 天未活跃才清」，否则落库等于白存。
+
+**表结构草案**：
+
+```
+sessions (id text pk, created_at, last_active_at,
+          material_name, material_kind, material_text, material_uploaded_at)
+messages (id text pk, session_id text fk, role text, content text,
+          created_at, tool_calls jsonb null)
+```
+
+材料直接挂在 `sessions` 上，不单独拆表——一个会话只挂一份材料，拆了只是多一次 join。
+
+**要改的文件**：
+1. `server/prisma/schema.prisma` 加两个 model（`@@map` 到 `sessions` / `messages`），跑 `npm run db:migrate`
+2. `server/src/modules/session/` 加 `session.store.ts`（接口：取会话、追加消息、设材料、清材料、按空闲时间清理）+ `memory-session.store.ts` / `prisma-session.store.ts`，注册走 `*.tokens.ts`（别放 module 里，会踩 ESM 循环引用）
+3. `session.service.ts` 改成只通过 store 读写；现有「40 条历史上限」的截断逻辑保留在服务层
+4. `docs/decisions.md` 补一条：为什么只存解析后的正文、为什么清理改成 90 天
+
+**验收标准**：
+- 存两条消息 → 重启后端 → 同一 `sessionId` 再问，模型能接着上文（用 `/api/chat/stream` + 真库验证，不要只看单测）
+- 上传材料 → 重启 → 材料仍在，`GET /api/files/material/:sessionId` 能读到
+- 不配 `DATABASE_URL` 时行为与现在一致（内存实现）
+- 单测覆盖：两个实现的一致性、90 天清理、历史截断
+
+**已知的坑**：
+- 验证前要重启 dev 实例（`.env` 与 DB 客户端都在启动时读），改后端代码后等约 6 秒 watch 重启
+- 远端库上别用 `prisma migrate reset`（会清掉现有生词本数据），只 `migrate dev` / `migrate deploy`
+- 历史全量落库后每轮都拼进提示词，token 会随对话涨——这正是下一单元「上下文压缩」要处理的，别在本单元顺手做
+
 第 1 项的验收标准（写进 PR 描述）：工具调用次数与耗时能从 `/api/metrics` 看到；工具失败时用户仍能拿到一句可读回复；单测覆盖「不该调时不调」「工具报错回填」「超出轮数上限停下」。三条都已满足，对应 `agent.loop.spec.ts` 与 `tools.service.spec.ts`。
 
 ## 其他候选（配套加分，排在主线之后）
 
-1. ~~会话与材料持久化~~：生词本已经落 Postgres，剩下的会话本身与上传材料仍在内存里按 2 小时清理；要继续就沿用 `VocabStore` 那套「接口 + 两个实现」的做法，别直接往 controller 里塞 Prisma
+1. **会话与材料持久化**（下一个单元，方案见上面「下一单元」一节）：会话与材料仍在内存里按 2 小时清理；沿用 `VocabStore` 那套「接口 + 两个实现」，别直接往 controller 里塞 Prisma
 2. ~~生词本界面~~（已完成：`GET /api/vocab` 只读接口 + 页头抽屉 `VocabPanel.vue`）
-3. ~~pgvector 语义复习~~（已完成：`EmbeddingService` + `embedding` 列 + `list_vocab.topic` + 内存余弦回退；真库联调与 HNSW 索引仍欠）
+3. ~~pgvector 语义复习~~（已完成：`EmbeddingService` + `embedding` 列 + `list_vocab.topic` + 内存余弦回退；真库联调与 HNSW 索引已补）
 4. 材料语种按段落统计取众数，低于阈值标为未知
 5. 中文场景单独设计（用户群、界面语言、纠错口径）
 6. 评测扩样：51 个样本的抽样误差有 4 个百分点，要拿来对比提示词改动就得把批次或重复次数提上去；另可补「回声够不够短」的可判据
