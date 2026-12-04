@@ -246,6 +246,11 @@ function fmtChain(trace: LlmCallTrace): string {
               </div>
             </div>
 
+            <!-- 限流拦截不发起模型调用，混进成功率会让人误判模型质量，单独说一句 -->
+            <p v-if="snapshot.rateLimited > 0" class="limit-note">
+              另有 {{ snapshot.rateLimited }} 次请求被按 IP 限流拦下，未发起模型调用。
+            </p>
+
             <div class="block">
               <p class="label">耗时（样本数 {{ snapshot.latency.total.count }}）</p>
               <table class="grid">
@@ -501,6 +506,11 @@ function fmtChain(trace: LlmCallTrace): string {
 .kpi-foot {
   font-size: 11px;
   color: var(--color-text-faint);
+}
+
+.limit-note {
+  font-size: 12px;
+  color: var(--color-warning);
 }
 
 .block {
