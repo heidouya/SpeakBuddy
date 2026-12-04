@@ -30,6 +30,7 @@ server/src/
 │   ├── llm/           OpenAI 兼容代理：访客密钥按请求透传，厂商地址走白名单
 │   ├── chat/          POST /api/chat/message，含多语种提示词
 │   ├── metrics/       调用流水与聚合指标，GET /api/metrics
+│   ├── rate-limit/    按 IP 的令牌桶，路由用 @RateLimit() 开启
 │   └── files/         上传解析 + 材料挂载/清空
 └── main.ts            全局前缀、CORS、参数校验
 ```
