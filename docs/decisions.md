@@ -2,6 +2,18 @@
 
 只记非显然的取舍：当时面对什么、定了什么、为什么。新增一条按时间倒序放在最前面，两三行即可。
 
+## 向量列用 `Unsupported("vector(1024)")` + 原始 SQL，不用 Prisma 扩展
+
+- **决定**：`embedding` 列声明成 `Unsupported("vector(1024)")?`，写入走 `$executeRaw` 的 `UPDATE … ::vector`，检索走 `$queryRaw` 的 `ORDER BY embedding <=> ${vector}::vector`。
+- **理由**：Prisma 7 对这个列类型只会生成「不可读写」的占位，没有类型安全的查询 API；引第三方 `prisma-extension-pgvector` 会把版本钉死在这个很小的生态上。原始 SQL 只有两条，都是稳定表达式，比多一个依赖更容易讲清楚。
+- **代价**：`search` 拿不到 Prisma 的类型推导，行结构得手写接口兜住；库没装 pgvector 时这条 SQL 会抛错，所以 `list_vocab` 把整段语义检索包在 try/catch 里，失败就当没配。
+
+## 维度定 1024，语义检索做成「可选增强」
+
+- **决定**：`vector(1024)` 与 `EMBEDDING_DIMENSIONS` 默认 1024 绑定；`EmbeddingService` 在缺配置、超时、返回空、维度不符时一律返回 `null`，工具据此退回按时间取词。
+- **理由**：1024 是三家主流嵌入模型（百炼 text-embedding-v3、bge-m3、OpenAI text-embedding-3-small）的公共可用维度，换厂商不用改表；把向量化写成「失败也不影响主流程」，是因为它只服务「按话题复习」这一个说法，坏掉不该让「复习」整个不能用。
+- **代价**：换模型到 768 / 1536 维时要改 schema 并重跑迁移，已存的向量全部作废；维度不符的向量静默丢弃，只能从日志的 warn 里看出原因。
+
 ## 工具评测拆成「离线断言 + 真实跑批」两层
 
 - **决定**：`eval/tool-pipeline.spec.ts` 用脚本化假模型跑真注册表，进日常单测、不花钱；`npm run eval:tools` 单独一份配置跑真模型，不进 `npm test`，也不被 `npm run eval` 顺手带走（每条用例至少两轮调用，钱和时间都不是一个量级）。

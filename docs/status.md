@@ -1,6 +1,6 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `2b6e77d`
+> 最后更新：2026-12-05，对应提交 `bb21ccd`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
 > 落后太多时 `npm run check:docs` 会提示。
 
@@ -76,13 +76,19 @@
 - 工具选择评测拆两半：离线 `eval/tool-pipeline.spec.ts`（13 条，脚本化假模型 + 真注册表，`npm test` 会跑，不花钱）钉住「执行 → 回填 → 记账 → 出错兜底 → 轮数用尽给兜底」；真实跑批 `npm run eval:tools`（11 条用例，`eval/tool-cases.ts` + `eval/tool-judge.ts`）判「该调时调对了 / 不该调时忍住了 / 参数合规 / 没出错 / 没漏工具痕迹」，工具轮之后顺带再判一次回复结构
 - 跑批基线（DeepSeek `deepseek-chat`，11 条 × 1 次）：工具五项判据全 100%；总体 91%（10/11），唯一失败是「我存过哪些词」——读到两条词条但用祈使句收尾，没有追问
 - 判分器修了一处误杀：句子以引号里的例句收尾（`Try saying this: "Could I get a latte, please?"`）会被当成一次追问，现在先把成对引号段剔掉再判；改完用旧报告回放复核，提示词批次分数不变（98%）
+- 生词本界面：页头书形图标打开右侧抽屉，列出本会话存过的词（词、语种标签、保存时间、出处句子、出处备注）。`GET /api/vocab?sessionId=…&limit=…` 是只读接口，缺 id 返回 400 `vocab_session_required`、非法 id 返回 400 `vocab_session_invalid`（只允许字母数字与 `-_.`，上限 120 字），`limit` 默认 50、上限 200；内存存储时抽屉里挂一条黄色告警「后端一重启，这些词就没了」
+- pgvector 语义复习：`save_vocab` 保存时顺带把「词 + 出处句」嵌成向量写进 `embedding` 列；`list_vocab` 新增 `topic` 参数，传了就按 `<=>` 余弦距离排序取词，回填里带 `matchedBy: 'topic' | 'recent'`。没传 `topic`、没配向量服务、词条没嵌过、检索 SQL 报错，一律退回按时间取，并附一句 `topicNote` 说明
+- 向量服务是可插拔的 OpenAI 兼容 `/embeddings` 客户端（`EmbeddingService`）：`EMBEDDING_BASE_URL` / `_API_KEY` / `_MODEL` / `_DIMENSIONS`（默认 1024）/ `_TIMEOUT_MS`（默认 8000）。缺配置、超时、HTTP 失败、返回空向量、维度与 `vector(1024)` 不符，全部返回 `null` 并打 warn，**从不抛错**
+- 语义检索的内存实现用余弦相似度排序，Postgres 实现走 `$queryRaw` 的 `ORDER BY embedding <=> $1::vector`，两者都跳过没有向量的词条
+- 实测（本地假向量服务 + 编译产物直接调工具）：存 `latte`（出处「咖啡店点单」）与 `deadline`（出处「项目会议」）后，`topic: "点咖啡"` 返回 `matchedBy: "topic"` 且 `latte` 排第一；不带 topic 返回 `matchedBy: "recent"` 且按保存时间倒序。假服务没起来时自动退回 `recent` + `topicNote`，没有任何异常抛出
 
 ## 当前对外能力
 
 - 语种：English / 日本語 / 한국어 / Français / Deutsch
 - 大模型：访客自带（五家白名单）；站点 `.env` 配了 Key 则作为兜底，访客不填也能用
-- 工具：`lookup_word` 查词（本地词表 30 条，英日韩法德）、`save_vocab` 存生词、`list_vocab` 复习时取回生词；只有流式对话带工具
-- 生词本：按会话归属，会话 id 存在浏览器 localStorage，刷新后仍能找回；配了 `DATABASE_URL` 落 Postgres（Prisma 7），没配就是内存存储、重启即丢
+- 工具：`lookup_word` 查词（本地词表 30 条，英日韩法德）、`save_vocab` 存生词、`list_vocab` 复习时取回生词（可传 `topic` 按语义挑）；只有流式对话带工具
+- 生词本：按会话归属，会话 id 存在浏览器 localStorage，刷新后仍能找回；配了 `DATABASE_URL` 落 Postgres（Prisma 7），没配就是内存存储、重启即丢。页面右侧抽屉可直接看列表
+- 语义检索：配了 `EMBEDDING_*` 就按话题挑词（pgvector / 内存余弦），没配就按时间倒序，行为完全一致只是挑法不同
 - 材料：txt / pdf / docx，单文件 5MB
 - 浏览器：推荐 Edge（语音识别走微软服务）
 
@@ -122,7 +128,13 @@
 - 只测了英文查词，日韩法德的真实触发率与 `word` 参数是否带助词（如「눈치가」）尚未验证
 - 「该不该调工具」目前没有任何离线断言，只有人工问两句看有没有 `tool` 事件；正解是主线第 3 项的工具选择评测
 - Postgres 那条路**从未对真库跑过**：本机没有 Postgres 也没有 Docker，只验证到「Prisma 生成客户端、编译通过、无库时退回内存」。upsert 的复合唯一键、时区与 `createdAt` 排序只有单测层面的断言，第一次接真库要重跑一遍存 / 读 / 重复存
-- 生词本没有界面：词存进去了，但页面上看不到列表，只能让模型念出来；`list_vocab` 是唯一入口，换会话就换了一份生词本
+- 生词本界面是只读的：能看列表、不能手动新增 / 删除 / 标「已复习」，也没有分页与搜索，超过 50 条（`limit` 默认值）得自己改参数才看得到后面的
+- pgvector 那条路同样**从未对真库跑过**：本机没有 Postgres、没有 pgvector。`PrismaVocabStore` 的两条原始 SQL（`UPDATE … ::vector` 写入、`<=>` 排序）只有单测以外的假存储验证，第一次接真库要手动补 `CREATE EXTENSION IF NOT EXISTS vector;`（Prisma 生成的迁移不会带），并确认 `id::uuid` 转换与 `LIMIT $n` 绑定在真实驱动下成立
+- 语义复习没做 HNSW 索引：HNSW 要单独一条 `CREATE INDEX … USING hnsw (embedding vector_cosine_ops)`，写进迁移的注释里但没执行；词条量小的时候顺序扫描足够，上千条再补
+- 向量是「词 + 出处句」一起嵌的，不是只嵌词：出处换了向量就重算。好处是能按场景召回，代价是同一个词换个例句就可能换个邻居
+- 嵌入模型没有指定厂商，实现只走 OpenAI 兼容协议；换成维度 768 / 1536 的模型要同时改 schema 与 `EMBEDDING_DIMENSIONS` 并重跑迁移，已存向量全部作废
+- 向量化在 `save_vocab` 里同步进行，有 8 秒超时：向量服务慢会让「存词」这一步变慢（但失败只是词条没向量，词还是存进去了）
+- 「按话题挑」只按向量距离取前 N 条，没有相似度阈值：生词本里一条都不相干时也会把最不相干的那几条端上来，模型看得出现在是 `matchedBy: 'topic'` 但看不出「其实都不太相关」
 - 会话 id 是客户端自己带上来、服务端照单全收的，没有鉴权：知道别人的 id 就能读别人的生词本。生词本只放练习词汇这种低价值数据，等有了登录再换成用户 id
 - 内存实现每会话 200 条上限、超出直接丢弃；Prisma 实现没有这个上限，两边行为并不完全一致（只保证「单测覆盖的那几条」一致）
 - 两轮工具之后提示词的句式约束会松：实测出现过一句回复里两个问句（要求是每轮只追问一句），提示词层面没兜住，也没断言
@@ -139,7 +151,9 @@
 2. ~~**生词本（两个工具 + 状态）**~~（已完成：`save_vocab` / `list_vocab` + Postgres/Prisma 存储 + 内存回退 + 会话 id 持久化。原计划的「先落 JSON 文件」作废，直接上 Postgres，理由见 `docs/decisions.md`）
 3. ~~**工具选择的离线评测**~~（已完成：离线管路断言 13 条 + 真实跑批 11 条，`npm run eval:tools`；基线与失败项见上面「已完成」）
 
-主线三项都落地了。下一个单元从「其他候选」里挑，建议顺序：生词本界面（把已有能力露出来，最省事）→ pgvector 语义复习（当初选 Postgres 的理由）→ 会话持久化。
+主线三项都落地了，之后又补了生词本界面与 pgvector 语义复习。下一个单元从「其他候选」里挑，建议顺序：会话与材料持久化 → 评测扩样 → 生词本从只读变可操作（删除 / 标已复习）。
+
+pgvector 单元遗留两笔欠账：① 真库上跑一次建表 + 写入 + `<=>` 检索（要先 `CREATE EXTENSION IF NOT EXISTS vector;`）；② 配一个真实嵌入模型把「按话题挑」跑一遍，确认向量质量真的能把同场景的词聚到一起。
 
 第 1 项的验收标准（写进 PR 描述）：工具调用次数与耗时能从 `/api/metrics` 看到；工具失败时用户仍能拿到一句可读回复；单测覆盖「不该调时不调」「工具报错回填」「超出轮数上限停下」。三条都已满足，对应 `agent.loop.spec.ts` 与 `tools.service.spec.ts`。
 
@@ -152,8 +166,8 @@
 ## 其他候选（配套加分，排在主线之后）
 
 1. ~~会话与材料持久化~~：生词本已经落 Postgres，剩下的会话本身与上传材料仍在内存里按 2 小时清理；要继续就沿用 `VocabStore` 那套「接口 + 两个实现」的做法，别直接往 controller 里塞 Prisma
-2. 生词本界面：页面上一个小抽屉列出已存词条（`GET /api/vocab?sessionId=…` 之类的只读接口），点击标「已复习」
-3. pgvector：把词条与例句做 embedding，复习时按语义挑「近义 / 易混」的词，而不是只按时间倒序——这是当初选 Postgres 的主要理由，尚未设计
+2. ~~生词本界面~~（已完成：`GET /api/vocab` 只读接口 + 页头抽屉 `VocabPanel.vue`）
+3. ~~pgvector 语义复习~~（已完成：`EmbeddingService` + `embedding` 列 + `list_vocab.topic` + 内存余弦回退；真库联调与 HNSW 索引仍欠）
 4. 材料语种按段落统计取众数，低于阈值标为未知
 5. 中文场景单独设计（用户群、界面语言、纠错口径）
 6. 评测扩样：51 个样本的抽样误差有 4 个百分点，要拿来对比提示词改动就得把批次或重复次数提上去；另可补「回声够不够短」的可判据
@@ -173,8 +187,9 @@
 
 - 后端单测：`npm run test:server`（语种识别、提示词、会话、文件、健康检查、密钥优先级与错误码、SSE 解析与错误映射、重试分类与预算、限流令牌桶、指标聚合、评测判分器、agent 循环、词表查询、工具管路）
 - 工具调用：`Invoke-WebRequest -Method Post -Uri http://localhost:3000/api/chat/stream -Body '{"text":"What does look mean?","language":"en"}'`，响应里出现 `event: tool` 且 `outcome: ok` 就说明通了；再问一句闲聊确认没有 `tool` 事件
-- 生词本：同一 `sessionId` 先发 `{"text":"Please save the word 'borrow' with the sentence 'Can I borrow your pen?'"}`，再发 `{"text":"What words have I saved?"}`，第二次应看到 `tool list_vocab outcome=ok` 且回答里只有 borrow；换个 `sessionId` 重发第二句，应变成 `outcome=miss`
-- 数据库：`cd server && npm run db:generate`（无需连库）→ 配好 `DATABASE_URL` 后 `npm run db:migrate` 建表 → `npm run db:studio` 直接看 `vocab_entries`。没配库时**预期**是内存存储，日志里会写明
+- 生词本：同一 `sessionId` 先发 `{"text":"Please save the word 'borrow' with the sentence 'Can I borrow your pen?'"}`，再发 `{"text":"What words have I saved?"}`，第二次应看到 `tool list_vocab outcome=ok` 且回答里只有 borrow；换个 `sessionId` 重发第二句，应变成 `outcome=miss`。存几条后打开页头书形图标，抽屉里能看到词、时间与出处
+- 语义复习：配好 `EMBEDDING_*` 后存两个不同场景的词（如 `latte` / `deadline`），再发 `{"text":"复习一下点咖啡的词","language":"en"}`，`event: tool` 里 `list_vocab` 应带上 `matchedBy: topic` 且先取到 `latte`；不配 `EMBEDDING_*` 时同一句话仍能工作，只是变成按时间倒序（`matchedBy: recent` + `topicNote`）
+- 数据库：`cd server && npm run db:generate`（无需连库）→ 配好 `DATABASE_URL` 后先在库里跑 `CREATE EXTENSION IF NOT EXISTS vector;`，再 `npm run db:migrate` 建表（生成的 SQL 不含扩展与 HNSW 索引，要手工补）→ `npm run db:studio` 直接看 `vocab_entries`。没配库时**预期**是内存存储，日志里会写明
 - 提示词评测：`npm run eval`（真实调用，需 `server/.env` 配好密钥；详见 `server/eval/README.md`）
 - 工具选择评测：`npm test` 里的 `eval/tool-pipeline.spec.ts` 是免费的管路断言；`npm run eval:tools` 才是真实跑批（比 `npm run eval` 贵，每条至少两轮调用），报告写在 `server/eval/reports/*-tools.json`
 - 前端类型：`cd client && npm run typecheck`（必须带 `-b`；直接 `vue-tsc --noEmit` 因为 tsconfig 是 solution 风格，一个文件都不检查）

@@ -14,7 +14,7 @@ SpeakBuddy：网页版口语陪练。用户按住按钮说目标语言 → 浏�
 
 - 前端 `client/`：Vue 3 + Vite + TypeScript，`@` 指向 `src`
 - 后端 `server/`：NestJS + TypeScript（ESM），全局前缀 `/api`，端口 3000
-- 数据库：Postgres + Prisma 7（驱动适配器 `@prisma/adapter-pg`），只用于生词本；没配 `DATABASE_URL` 自动退回内存存储
+- 数据库：Postgres + Prisma 7（驱动适配器 `@prisma/adapter-pg`），生词本用；`vocab_entries` 的 `embedding` 是 `vector(1024)`（pgvector），语义复习靠它；没配 `DATABASE_URL` 自动退回内存存储，没配 `EMBEDDING_*` 语义检索自动关掉
 
 ```
 client/src/
@@ -33,7 +33,7 @@ server/src/
 │   ├── llm/           OpenAI 兼容代理：访客密钥按请求透传，厂商地址走白名单，流式含 tool_calls 累积
 │   ├── chat/          POST /api/chat/message、/stream，多语种提示词 + agent loop（agent.loop.ts）
 │   ├── tools/         工具注册表与三个工具：lookup_word、save_vocab、list_vocab
-│   ├── vocab/         生词本存储：PrismaService + VocabStore（Postgres / 内存两个实现）
+│   ├── vocab/         生词本存储：PrismaService + VocabStore（Postgres / 内存两个实现，前者向量走原始 SQL）；embedding.service（OpenAI 兼容 /embeddings，可选）
 │   ├── metrics/       调用流水与聚合指标（模型 + 工具），GET /api/metrics
 │   ├── rate-limit/    按 IP 的令牌桶，路由用 @RateLimit() 开启
 │   └── files/         上传解析 + 材料挂载/清空
@@ -66,7 +66,7 @@ cd server && npm run db:migrate    # 按 schema.prisma 建表 / 生成迁移，�
 cd server && npm run db:studio     # 浏览器里看表
 ```
 
-环境变量：复制 `server/.env.example` 为 `server/.env` 后填 `LLM_API_KEY`。**站点自己的密钥只放 `.env`，永不进仓库、不进对话**；访客可以在页面设置面板里填自己的密钥，只存在他的浏览器里。
+环境变量：复制 `server/.env.example` 为 `server/.env` 后填 `LLM_API_KEY`；想做语义复习再填 `EMBEDDING_BASE_URL` / `EMBEDDING_API_KEY` / `EMBEDDING_MODEL`（任意 OpenAI 兼容 `/embeddings`，维度须为 1024）。**站点自己的密钥只放 `.env`，永不进仓库、不进对话**；访客可以在页面设置面板里填自己的密钥，只存在他的浏览器里。
 
 ## 协作约定
 
@@ -97,6 +97,8 @@ cd server && npm run db:studio     # 浏览器里看表
 - **端口清理**：Windows 上 `taskkill` 可能报进程不存在但端口仍占用，用 `Get-NetTCPConnection -LocalPort 3000` 查 PID 再 `Stop-Process`
 - **Prisma 生成的客户端不在仓库里**：`server/src/generated/prisma` 已 gitignore，靠 `npm install` 的 `postinstall`（即 `prisma generate`）产出。拉下来构建报「找不到 `../../generated/prisma/client.js`」就是没生成，跑 `npm run db:generate`。generate 是纯本地操作，不需要连库
 - **Prisma 7 用驱动适配器**：`new PrismaClient({ adapter: new PrismaPg(url) })`，没有 `url` 的旧写法跑不起来；schema 里也没有 `url`，连接串来自 `prisma7.config.ts`（CLI）与 `ConfigService`（运行时）
+- **pgvector 列不进迁移**：`embedding Unsupported("vector(1024)")` 只声明类型，`prisma migrate` 生成的 SQL 不含 `CREATE EXTENSION IF NOT EXISTS vector;` 也不含 HNSW 索引。第一次接真库要先手工建扩展，再按 schema 注释里的语句补索引
+- **向量维度是硬的**：`EMBEDDING_DIMENSIONS` 与 `vector(1024)` 必须一致，否则写入直接失败。`EmbeddingService` 发现维度不符会返回 `null`（词条退化成按时间取），不会写脏数据；换模型要同时改 schema 并重跑迁移
 
 ## 不该进仓库的东西
 
