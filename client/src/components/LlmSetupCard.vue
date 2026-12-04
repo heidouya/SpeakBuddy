@@ -49,7 +49,7 @@ const emit = defineEmits<{
           申请一个 API Key
         </span>
       </li>
-      <li><span class="step">2</span><span>粘贴进设置，点「测试并保存」</span></li>
+      <li><span class="step">2</span><span>在弹窗里粘贴，点「测试并保存」</span></li>
       <li><span class="step">3</span><span>回到这里按住按钮，就能开口练习</span></li>
     </ol>
 

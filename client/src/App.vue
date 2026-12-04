@@ -53,7 +53,6 @@ const {
   closeDialog: closeLlmDialog,
   save: saveLlmKey,
   clear: clearLlmKey,
-  openOnboardingOnce,
 } = useLlmSetup()
 
 /** 引导卡片主推的厂商：默认厂商优先，拿不到就第一个 */
@@ -367,9 +366,9 @@ onBeforeUnmount(() => {
 })
 
 onMounted(async () => {
+  // 缺密钥时不再自动弹面板：引导卡片已经把「去哪儿拿 Key、怎么填」讲完了，
+  // 弹窗盖在卡片上纯属多此一举，等用户点「填写 API Key」再开
   await loadLlmConfig()
-  // 站点没有自带密钥时，首次访问自动把设置面板推出来；之后只留引导卡片，不再打扰
-  openOnboardingOnce()
 })
 
 /** 连上之后再补一次配置：首次打开时后端没起来，配置是空的那就永远拿不到厂商列表 */

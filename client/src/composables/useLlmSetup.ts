@@ -3,8 +3,6 @@ import { fetchLlmConfig } from '@/services/llm.service'
 import { clearStoredKey, loadStoredKey, saveStoredKey } from '@/services/llm-key.store'
 import type { LlmConfigResponse, LlmKeySettings } from '@/types/llm'
 
-const ONBOARDED_KEY = 'speakbuddy:llm-onboarded'
-
 /**
  * 大模型接入状态，模块级单例。
  * 页头的设置按钮、首屏引导卡片、设置弹窗都读同一份，避免各弹各的。
@@ -54,22 +52,7 @@ export function useLlmSetup() {
     saved.value = null
   }
 
-  /** 首次访问且缺密钥时自动弹一次设置面板，之后只留引导卡片，不再打扰 */
-  function openOnboardingOnce(): void {
-    if (!blocked.value) {
-      return
-    }
-    try {
-      if (window.localStorage.getItem(ONBOARDED_KEY)) {
-        return
-      }
-      window.localStorage.setItem(ONBOARDED_KEY, '1')
-    } catch {
-      // 隐私模式下写不了 localStorage，就每次都弹一次，功能不受影响
-    }
-    openDialog()
-  }
-
+  /** 缺密钥时不弹窗：首屏引导卡片已经把三步说清楚了，面板等用户点按钮再开 */
   return {
     saved,
     config,
@@ -83,6 +66,5 @@ export function useLlmSetup() {
     closeDialog,
     save,
     clear,
-    openOnboardingOnce,
   }
 }
