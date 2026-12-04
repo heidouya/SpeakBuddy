@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import type { ChatMessage } from '@/types/chat'
+import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
 import { splitSentences } from '@/utils/text'
 
 /**
@@ -10,6 +11,8 @@ import { splitSentences } from '@/utils/text'
 const props = withDefaults(
   defineProps<{
     messages: ChatMessage[]
+    /** 当前练习语种，决定断句标点与空状态示例 */
+    language?: LanguageCode
     /** 正在识别、尚未定稿的实时文本 */
     interim?: string
     /** 已发出请求、还在等模型回复 */
@@ -19,7 +22,13 @@ const props = withDefaults(
     /** 当前朗读到第几句（从 0 开始） */
     speakingSentence?: number
   }>(),
-  { interim: '', pending: false, speakingId: undefined, speakingSentence: 0 },
+  {
+    language: DEFAULT_LANGUAGE,
+    interim: '',
+    pending: false,
+    speakingId: undefined,
+    speakingSentence: 0,
+  },
 )
 
 const scroller = ref<HTMLElement | null>(null)
@@ -40,7 +49,7 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
 <template>
   <div ref="scroller" class="chat-history">
     <p v-if="messages.length === 0 && !interim" class="empty">
-      说点什么开始吧，比如「Hi, I'd like to practice ordering coffee.」
+      说点什么开始吧，比如「{{ findLanguage(props.language).example }}」
     </p>
 
     <div
@@ -53,7 +62,7 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
       <!-- 正在朗读的回复按句高亮，读完的句子恢复常色 -->
       <p v-if="speakingId === message.id" class="text text--speaking">
         <span
-          v-for="(sentence, index) in splitSentences(message.text)"
+          v-for="(sentence, index) in splitSentences(message.text, props.language)"
           :key="index"
           class="sentence"
           :class="{ 'sentence--active': index === speakingSentence }"

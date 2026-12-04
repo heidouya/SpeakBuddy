@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import { asrProvider, type AsrResult } from '@/services/asr.service'
-import { DEFAULT_LANGUAGE, type LanguageCode } from '@/types/language'
+import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
 
 /**
  * 录音按钮组件。
@@ -95,7 +95,11 @@ onBeforeUnmount(() => asrProvider.abort())
     <p v-if="!supported" class="hint hint--error">当前浏览器不支持语音识别，请使用 Chrome 或 Edge</p>
     <p v-else-if="errorHint" class="hint hint--error">{{ errorHint }}</p>
     <p v-else class="hint">
-      {{ recording ? '正在听你说，说完点「停止录音」' : '点击后说英文，识别结果会显示在左侧' }}
+      {{
+        recording
+          ? '正在听你说，说完点「停止录音」'
+          : `点击后说${findLanguage(props.language).label}，识别结果会显示在左侧`
+      }}
     </p>
   </div>
 </template>

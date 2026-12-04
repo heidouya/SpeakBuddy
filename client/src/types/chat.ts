@@ -1,3 +1,5 @@
+import type { LanguageCode } from './language'
+
 /** 对话消息模型，用户与陪练共用一套结构 */
 export type MessageRole = 'user' | 'assistant'
 
@@ -24,6 +26,8 @@ export interface SendMessagePayload {
   /** 首次对话不传，后端新建会话后返回 */
   sessionId?: string
   text: string
+  /** 本次练习语种，不传后端按英语处理 */
+  language?: LanguageCode
 }
 
 /** POST /api/chat/message 的响应 */

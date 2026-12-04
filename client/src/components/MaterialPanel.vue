@@ -11,8 +11,10 @@ const props = withDefaults(
     material?: MaterialState | null
     loading?: boolean
     error?: string
+    /** 当前练习语种的中文名，用于空状态文案 */
+    languageLabel?: string
   }>(),
-  { material: null, loading: false, error: '' },
+  { material: null, loading: false, error: '', languageLabel: '英语' },
 )
 
 const emit = defineEmits<{
@@ -60,7 +62,7 @@ function preview(text: string): string {
         @select="(file) => emit('upload', file)"
         @error="(message) => emit('error', message)"
       />
-      <p class="panel-note">不上传材料也可以直接自由英文闲聊</p>
+      <p class="panel-note">不上传材料也可以直接自由{{ props.languageLabel }}闲聊</p>
     </template>
   </aside>
 </template>
