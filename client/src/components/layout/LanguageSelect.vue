@@ -55,6 +55,13 @@ async function openPanel(): Promise<void> {
   activeIndex.value = selectedIndex()
   await nextTick()
   listbox.value?.focus()
+  scrollActiveIntoView()
+}
+
+/** 语种多到面板出现滚动时，保证高亮项在可视区内 */
+function scrollActiveIntoView(): void {
+  const item = listbox.value?.querySelector<HTMLElement>('.option.is-active')
+  item?.scrollIntoView({ block: 'nearest' })
 }
 
 function closePanel(restoreFocus = true): void {
@@ -82,6 +89,34 @@ function onTriggerKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
     event.preventDefault()
     void openPanel()
+    return
+  }
+  // 收起状态下直接打字母也能打开并跳到对应语种
+  if (isPrintable(event)) {
+    event.preventDefault()
+    void openPanel().then(() => matchByFirstChar(event.key))
+  }
+}
+
+function isPrintable(event: KeyboardEvent): boolean {
+  return event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey
+}
+
+function setActive(index: number): void {
+  activeIndex.value = index
+  void nextTick(() => scrollActiveIntoView())
+}
+
+/** 首字母跳转：反复按同一个字母会在同首字母的语种之间轮转 */
+function matchByFirstChar(char: string): void {
+  const needle = char.toLowerCase()
+  const total = options.value.length
+  for (let step = 1; step <= total; step += 1) {
+    const index = (activeIndex.value + step + total) % total
+    if (options.value[index]?.nativeName.toLowerCase().startsWith(needle)) {
+      setActive(index)
+      return
+    }
   }
 }
 
@@ -90,19 +125,19 @@ function onListboxKeydown(event: KeyboardEvent): void {
   switch (event.key) {
     case 'ArrowDown':
       event.preventDefault()
-      activeIndex.value = activeIndex.value >= last ? 0 : activeIndex.value + 1
+      setActive(activeIndex.value >= last ? 0 : activeIndex.value + 1)
       break
     case 'ArrowUp':
       event.preventDefault()
-      activeIndex.value = activeIndex.value <= 0 ? last : activeIndex.value - 1
+      setActive(activeIndex.value <= 0 ? last : activeIndex.value - 1)
       break
     case 'Home':
       event.preventDefault()
-      activeIndex.value = 0
+      setActive(0)
       break
     case 'End':
       event.preventDefault()
-      activeIndex.value = last
+      setActive(last)
       break
     case 'Enter':
     case ' ':
@@ -116,6 +151,11 @@ function onListboxKeydown(event: KeyboardEvent): void {
     case 'Tab':
       closePanel(false)
       break
+    default:
+      if (isPrintable(event)) {
+        event.preventDefault()
+        matchByFirstChar(event.key)
+      }
   }
 }
 
@@ -181,19 +221,21 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
         >
           <span class="option-name">{{ option.nativeName }}</span>
           <span class="option-label">{{ option.label }}</span>
-          <svg
-            v-if="option.code === modelValue"
-            class="check"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m5 12.5 4.5 4.5L19 7" />
-          </svg>
+          <!-- 打勾位固定占宽，避免选中行把副标题挤得和别的行对不齐 -->
+          <span class="check-slot" aria-hidden="true">
+            <svg
+              v-if="option.code === modelValue"
+              class="check"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="m5 12.5 4.5 4.5L19 7" />
+            </svg>
+          </span>
         </li>
       </ul>
     </Transition>
@@ -272,6 +314,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 
 .value {
+  min-width: 0;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   line-height: 1;
   white-space: nowrap;
 }
@@ -281,7 +327,9 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   top: calc(100% + 8px);
   right: 0;
   z-index: 30;
-  min-width: 196px;
+  width: max-content;
+  min-width: max(100%, 172px);
+  max-width: 260px;
   max-height: 280px;
   margin: 0;
   padding: 6px;
@@ -301,7 +349,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: 8px;
   font-size: 13px;
   color: var(--color-text);
@@ -323,20 +371,30 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 
 .option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .option-label {
   margin-left: auto;
+  flex: none;
   font-size: 12px;
   font-weight: 400;
   color: var(--color-text-muted);
 }
 
+.check-slot {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
 .check {
   width: 14px;
   height: 14px;
-  flex: none;
   color: var(--color-primary);
 }
 

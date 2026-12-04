@@ -1,7 +1,14 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useBackendHealth } from '@/composables/useBackendHealth'
 
 const { state, version, check } = useBackendHealth()
+
+/** 连通状态文案；窄屏只留圆点，靠 title 和颜色表达 */
+const healthText = computed(() => {
+  if (state.value === 'checking') return '检测中…'
+  return state.value === 'online' ? `已连接 v${version.value}` : '后端未连接'
+})
 </script>
 
 <template>
@@ -21,17 +28,9 @@ const { state, version, check } = useBackendHealth()
       <!-- 页面级操作入口（如自动朗读开关）由使用方填充 -->
       <slot name="actions" />
 
-      <div class="health" :class="state">
+      <div class="health" :class="state" :title="healthText">
         <span class="dot" />
-        <span class="label">
-          {{
-            state === 'checking'
-              ? '检测中…'
-              : state === 'online'
-                ? `已连接 v${version}`
-                : '后端未连接'
-          }}
-        </span>
+        <span class="label">{{ healthText }}</span>
         <button v-if="state === 'offline'" class="retry" type="button" @click="check">
           重试
         </button>
@@ -124,5 +123,25 @@ const { state, version, check } = useBackendHealth()
   font-size: 12px;
   color: var(--color-primary);
   cursor: pointer;
+}
+
+/* 窄屏：页头按一行放不下，连通状态只留圆点，详情交给 title */
+@media (max-width: 640px) {
+  .app-header {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .header-right {
+    gap: 8px;
+  }
+
+  .health {
+    padding: 5px 8px;
+  }
+
+  .health .label {
+    display: none;
+  }
 }
 </style>
