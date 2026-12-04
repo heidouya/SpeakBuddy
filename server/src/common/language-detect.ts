@@ -11,13 +11,22 @@ export type DetectedLanguage = 'zh' | 'ja' | 'ko' | 'latin' | 'unknown';
 /** 只扫描前面一段，材料可能有几万字，识别语种不需要全文 */
 const SAMPLE_CHARS = 4000;
 
-/** 识别结果的中文名，用于提示词和界面文案 */
+/** 识别结果的中文名，用于界面文案 */
 export const DETECTED_LANGUAGE_LABEL: Record<DetectedLanguage, string> = {
   zh: '中文',
   ja: '日语',
   ko: '韩语',
   latin: '拉丁字母语言',
   unknown: '未知',
+};
+
+/** 识别结果的英文名，用于提示词，避免模型把中文标签当成材料内容的一部分 */
+export const DETECTED_LANGUAGE_PROMPT_LABEL: Record<DetectedLanguage, string> = {
+  zh: 'Chinese',
+  ja: 'Japanese',
+  ko: 'Korean',
+  latin: 'a Latin-script language',
+  unknown: 'an unknown language',
 };
 
 function isHangul(code: number): boolean {
