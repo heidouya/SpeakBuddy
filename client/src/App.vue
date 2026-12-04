@@ -8,6 +8,7 @@ import MaterialPanel from '@/components/MaterialPanel.vue'
 import Recorder from '@/components/Recorder.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import LanguageSelect from '@/components/layout/LanguageSelect.vue'
+import { useBackendHealth } from '@/composables/useBackendHealth'
 import { useLlmSetup } from '@/composables/useLlmSetup'
 import type { AsrResult } from '@/services/asr.service'
 import { sendMessage } from '@/services/chat.service'
@@ -31,6 +32,14 @@ const pending = ref(false)
 const sessionId = ref<string>()
 /** 接口错误提示，展示在输入区下方 */
 const chatError = ref('')
+
+/** 后端连通状态：形象表情、提示位、录音按钮都读这一份 */
+const {
+  state: backendState,
+  version: backendVersion,
+  check: checkBackend,
+  markOffline,
+} = useBackendHealth()
 
 /** 大模型接入状态：页头按钮、首屏引导、设置弹窗共用同一份 */
 const {
@@ -114,8 +123,11 @@ const speaking = ref(false)
 const speakingMessageId = ref<string>()
 const speakingSentence = ref(0)
 
-/** 形象状态优先级：思考 > 说话 > 听话 > 待机 */
+/** 形象状态优先级：掉线 > 思考 > 说话 > 听话 > 待机 */
 const avatarStatus = computed<AvatarStatus>(() => {
+  if (backendState.value === 'offline') {
+    return 'offline'
+  }
   if (pending.value) {
     return 'thinking'
   }
@@ -125,9 +137,27 @@ const avatarStatus = computed<AvatarStatus>(() => {
   return recording.value ? 'listening' : 'idle'
 })
 
+/** 形象下方那句话：连接不上时说连接，缺密钥时说密钥，其余交给状态文案 */
+const avatarCaption = computed(() => {
+  if (backendState.value === 'offline') {
+    return AVATAR_STATUS_TEXT.offline
+  }
+  if (llmBlocked.value) {
+    return '接入模型后就能开始练习'
+  }
+  return AVATAR_STATUS_TEXT[avatarStatus.value]
+})
+
+/** 版本号这类给维护者看的信息藏进 title，正脸只留一句人话 */
+const avatarCaptionTitle = computed(() =>
+  backendState.value === 'online' ? `后端已连接 v${backendVersion.value}` : '',
+)
+
 /** 输入区下方那行提示只占一个位置，按优先级挑一条显示 */
 const hint = computed<{ text: string; tone: 'error' | 'muted' } | null>(() => {
   if (chatError.value) return { text: chatError.value, tone: 'error' }
+  // 掉线时形象和那一句已经说清楚了，这里不再重复一遍
+  if (backendState.value === 'offline') return null
   if (llmBlocked.value) return { text: '先在设置里填一个大模型 Key，就能开口练习了', tone: 'muted' }
   if (speaking.value) return { text: '正在朗读，读完就能继续说话', tone: 'muted' }
   if (setupNotice.value) return { text: setupNotice.value, tone: 'muted' }
@@ -169,7 +199,10 @@ function handleEnd(): void {
  */
 function describeError(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
-    if (error.code === 'llm_key_missing') {
+    if (error.code === 'network_error') {
+      // 请求层已经确认连不上，别让形象继续笑
+      markOffline()
+    } else if (error.code === 'llm_key_missing') {
       openLlmDialog('还没有填写密钥，填好就能开始练习')
     } else if (error.code === 'llm_key_invalid' || error.code === 'llm_key_malformed') {
       openLlmDialog('这把密钥被厂商拒绝了，请检查是否复制完整、是否已经过期')
@@ -321,6 +354,13 @@ onMounted(async () => {
   openOnboardingOnce()
 })
 
+/** 连上之后再补一次配置：首次打开时后端没起来，配置是空的那就永远拿不到厂商列表 */
+watch(backendState, (state) => {
+  if (state === 'online' && !llmConfig.value) {
+    void loadLlmConfig()
+  }
+})
+
 async function handleUpload(file: File): Promise<void> {
   materialLoading.value = true
   materialError.value = ''
@@ -435,9 +475,30 @@ async function handleClearMaterial(): Promise<void> {
       <section class="stage">
         <div class="avatar-area">
           <Avatar :status="avatarStatus" />
-          <p class="avatar-caption">
-            {{ llmBlocked ? '接入模型后就能开始练习' : AVATAR_STATUS_TEXT[avatarStatus] }}
+          <p class="avatar-caption" :title="avatarCaptionTitle">
+            {{ avatarCaption }}
           </p>
+          <!-- 掉线时按钮就在哭脸底下，不用让人去右上角找 -->
+          <button
+            v-if="backendState === 'offline'"
+            class="retry-button"
+            type="button"
+            @click="checkBackend()"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+              <path d="M20 5v6h-6" />
+            </svg>
+            重试连接
+          </button>
         </div>
 
         <div class="chat-area">
@@ -462,7 +523,7 @@ async function handleClearMaterial(): Promise<void> {
 
         <div class="control-bar">
           <Recorder
-            :disabled="pending || speaking || llmBlocked"
+            :disabled="pending || speaking || llmBlocked || backendState === 'offline'"
             :language="language"
             @start="handleStart"
             @result="handleResult"
@@ -555,6 +616,38 @@ async function handleClearMaterial(): Promise<void> {
 .avatar-caption {
   font-size: 13px;
   color: var(--color-text-muted);
+}
+
+/* 掉线时的重试：紧挨着哭脸，描边按钮比链接显眼，又不抢主按钮的注意力 */
+.retry-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+
+.retry-button:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.retry-button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.retry-button svg {
+  width: 15px;
+  height: 15px;
 }
 
 .chat-area {

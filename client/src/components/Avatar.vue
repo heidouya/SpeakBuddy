@@ -46,10 +46,24 @@ const { status = 'idle' } = defineProps<{
         <circle class="cheek" cx="77" cy="122" r="9" fill="#ff9db1" opacity="0.45" />
         <circle class="cheek" cx="143" cy="122" r="9" fill="#ff9db1" opacity="0.45" />
 
-        <ellipse class="eye eye--left" cx="88" cy="98" rx="7.5" ry="9.5" fill="#20274a" />
-        <ellipse class="eye eye--right" cx="132" cy="98" rx="7.5" ry="9.5" fill="#20274a" />
+        <!-- 正常：睁眼 + 小方嘴 -->
+        <template v-if="status !== 'offline'">
+          <ellipse class="eye eye--left" cx="88" cy="98" rx="7.5" ry="9.5" fill="#20274a" />
+          <ellipse class="eye eye--right" cx="132" cy="98" rx="7.5" ry="9.5" fill="#20274a" />
 
-        <rect class="mouth" x="96" y="130" width="28" height="9" rx="4.5" fill="#20274a" />
+          <rect class="mouth" x="96" y="130" width="28" height="9" rx="4.5" fill="#20274a" />
+        </template>
+
+        <!-- 掉线：垂着眼、撇着嘴、挂一滴泪；不眨眼也不动，安静等人来修 -->
+        <template v-else>
+          <path class="eye-closed" d="M80 99q8 8 16 0" />
+          <path class="eye-closed" d="M124 99q8 8 16 0" />
+          <path class="frown" d="M96 142q14-12 28 0" />
+          <path
+            class="tear"
+            d="M137 104c0 0 4.6 5.2 4.6 8a4.6 4.6 0 0 1-9.2 0c0-2.8 4.6-8 4.6-8z"
+          />
+        </template>
       </g>
     </svg>
   </div>
@@ -89,6 +103,27 @@ svg {
 
 .pad {
   transition: filter 0.3s ease;
+}
+
+.eye-closed,
+.frown {
+  fill: none;
+  stroke: #20274a;
+  stroke-width: 4.6;
+  stroke-linecap: round;
+}
+
+.tear {
+  fill: #9dc0ff;
+}
+
+/* 掉线：光环褪掉，整个人安静下来，靠表情和下面的按钮说明发生了什么 */
+.avatar--offline .halo {
+  opacity: 0.32;
+}
+
+.avatar--offline .cheek {
+  opacity: 0.2;
 }
 
 /* 听：光环呼吸 + 耳机微光，暗示正在采集语音 */
