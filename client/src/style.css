@@ -1,12 +1,40 @@
 :root {
+  /* 浅色是默认；深色在下面用 [data-theme='dark'] 整体覆盖，组件里只认变量，不写死颜色 */
+  color-scheme: light;
+
   --color-bg: #f6f7fb;
   --color-surface: #ffffff;
+  --color-surface-sunken: #fbfcff;
+  --color-surface-hover: #f2f4fa;
   --color-border: #e6e8f0;
+  --color-border-strong: #ccd4ee;
   --color-text: #1c1f2a;
   --color-text-muted: #6b7183;
+  --color-text-faint: #a2a8ba;
+
+  /* primary 用于文字、边框、图标；primary-fill 只用于铺底，白字压得住 */
   --color-primary: #4f6ef7;
+  --color-primary-fill: #4f6ef7;
+  --color-primary-strong: #3f5bbd;
+  --color-primary-soft: #f0f4ff;
+  --color-primary-disabled: #c9d2f4;
+  --color-primary-grad-from: #8aa0ff;
+  --color-on-primary: #ffffff;
+
   --color-success: #12b76a;
   --color-danger: #f04438;
+  --color-danger-soft: #fff4f3;
+  --color-warning: #b07d00;
+  --color-warning-soft: #fffaeb;
+  --color-bubble: #f1f3fb;
+  --color-mark: #c2c7d6;
+  --color-ring: rgba(79, 110, 247, 0.18);
+
+  /* 浮层：下拉面板这类悬在卡片上的东西，需要比 surface 再高一层 */
+  --color-surface-raised: #ffffff;
+  --color-popover-border: #e6e8f0;
+  --shadow-popup: 0 14px 32px rgba(24, 32, 64, 0.16);
+
   --radius-lg: 16px;
   --radius-md: 10px;
   --shadow-card: 0 10px 30px rgba(24, 32, 64, 0.06);
@@ -17,6 +45,44 @@
   color: var(--color-text);
   background-color: var(--color-bg);
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-bg: #11131a;
+  --color-surface: #191c25;
+  --color-surface-sunken: #14161e;
+  --color-surface-hover: #232836;
+  --color-border: #2a2f3d;
+  --color-border-strong: #3b4254;
+  --color-text: #e7e9f2;
+  --color-text-muted: #9aa1b4;
+  --color-text-faint: #6a7183;
+
+  --color-primary: #8fa4ff;
+  --color-primary-fill: #4f6ef7;
+  --color-primary-strong: #b3c1ff;
+  --color-primary-soft: #232b3f;
+  --color-primary-disabled: #3c4668;
+  --color-primary-grad-from: #7d95ff;
+  --color-on-primary: #ffffff;
+
+  --color-success: #35c98a;
+  --color-danger: #ff7a6e;
+  --color-danger-soft: #2c1b1b;
+  --color-warning: #f0c264;
+  --color-warning-soft: #2b2415;
+  --color-bubble: #232836;
+  --color-mark: #4d5466;
+  --color-ring: rgba(143, 164, 255, 0.32);
+
+  --color-surface-raised: #21262f;
+  --color-popover-border: #333a4b;
+  --shadow-popup: 0 18px 40px rgba(0, 0, 0, 0.6);
+
+  --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
 
 * {
@@ -26,6 +92,7 @@
 body {
   margin: 0;
   min-height: 100vh;
+  background: var(--color-bg);
 }
 
 h1,

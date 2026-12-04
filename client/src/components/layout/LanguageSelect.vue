@@ -265,19 +265,19 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 
 .trigger:hover {
-  border-color: #cdd5ea;
-  background: #fbfcff;
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-sunken);
 }
 
 .trigger.is-open {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(79, 110, 247, 0.14);
+  box-shadow: 0 0 0 3px var(--color-ring);
 }
 
 .trigger:focus-visible {
   outline: none;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(79, 110, 247, 0.2);
+  box-shadow: 0 0 0 3px var(--color-ring);
 }
 
 .globe,
@@ -335,10 +335,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   padding: 6px;
   overflow-y: auto;
   list-style: none;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-popover-border);
   border-radius: 12px;
-  box-shadow: 0 14px 32px rgba(24, 32, 64, 0.16);
+  box-shadow: var(--shadow-popup);
 }
 
 .panel:focus {
@@ -358,7 +358,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 
 .option.is-active {
-  background: #f1f4fd;
+  background: var(--color-primary-soft);
 }
 
 .option.is-selected {
@@ -367,7 +367,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 
 .option.is-selected.is-active {
-  background: rgba(79, 110, 247, 0.1);
+  background: var(--color-primary-soft);
 }
 
 .option-name {

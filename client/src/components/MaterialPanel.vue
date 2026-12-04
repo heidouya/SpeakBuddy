@@ -125,7 +125,7 @@ function preview(text: string): string {
 .panel-error {
   font-size: 12px;
   color: var(--color-danger);
-  background: #fff4f3;
+  background: var(--color-danger-soft);
   border-radius: 8px;
   padding: 8px 10px;
 }
@@ -165,16 +165,16 @@ function preview(text: string): string {
 
 .truncated-note {
   font-size: 12px;
-  color: #b07d00;
-  background: #fffaeb;
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
   border-radius: 8px;
   padding: 6px 10px;
 }
 
 .cross-language-note {
   font-size: 12px;
-  color: #3f5bbd;
-  background: #f0f4ff;
+  color: var(--color-primary-strong);
+  background: var(--color-primary-soft);
   border-radius: 8px;
   padding: 6px 10px;
 }
@@ -185,7 +185,7 @@ function preview(text: string): string {
   max-height: 300px;
   overflow-y: auto;
   border-radius: var(--radius-md);
-  background: #f6f7fb;
+  background: var(--color-surface-sunken);
   padding: 12px;
 }
 
@@ -194,7 +194,7 @@ function preview(text: string): string {
   font-family: inherit;
   font-size: 12px;
   line-height: 1.7;
-  color: #4b5163;
+  color: var(--color-text-muted);
   white-space: pre-wrap;
   word-break: break-word;
 }

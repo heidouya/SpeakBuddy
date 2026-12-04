@@ -99,7 +99,7 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
 
 .empty {
   margin: auto;
-  color: #a2a8ba;
+  color: var(--color-text-faint);
   font-size: 13px;
   text-align: center;
   max-width: 320px;
@@ -114,18 +114,19 @@ watch(() => [props.messages.length, props.interim, props.pending, props.speaking
   gap: 2px;
   font-size: 14px;
   line-height: 1.55;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .bubble--user {
   align-self: flex-end;
-  background: var(--color-primary);
-  color: #fff;
+  background: var(--color-primary-fill);
+  color: var(--color-on-primary);
   border-bottom-right-radius: 4px;
 }
 
 .bubble--assistant {
   align-self: flex-start;
-  background: #f1f3fb;
+  background: var(--color-bubble);
   color: var(--color-text);
   border-bottom-left-radius: 4px;
 }

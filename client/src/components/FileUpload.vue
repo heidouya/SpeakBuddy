@@ -120,7 +120,7 @@ function onDragLeave(): void {
 
 <style scoped>
 .file-upload {
-  border: 1.5px dashed #ccd4ee;
+  border: 1.5px dashed var(--color-border-strong);
   border-radius: var(--radius-md);
   padding: 22px 16px;
   display: flex;
@@ -128,7 +128,7 @@ function onDragLeave(): void {
   align-items: center;
   gap: 6px;
   text-align: center;
-  background: #fbfcff;
+  background: var(--color-surface-sunken);
   color: var(--color-text-muted);
   cursor: pointer;
   transition: border-color 0.2s ease, background 0.2s ease;
@@ -137,13 +137,13 @@ function onDragLeave(): void {
 .file-upload:hover,
 .file-upload:focus-visible {
   border-color: var(--color-primary);
-  background: #f5f7ff;
+  background: var(--color-primary-soft);
   outline: none;
 }
 
 .file-upload.is-dragging {
   border-color: var(--color-primary);
-  background: #eef2ff;
+  background: var(--color-primary-soft);
 }
 
 .file-upload.is-disabled {
@@ -170,7 +170,7 @@ function onDragLeave(): void {
 
 .hint {
   font-size: 12px;
-  color: #a2a8ba;
+  color: var(--color-text-faint);
 }
 
 .hidden-input {

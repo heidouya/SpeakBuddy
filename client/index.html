@@ -6,6 +6,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="SpeakBuddy —— 网页版英语口语陪练" />
     <title>SpeakBuddy · 英语口语陪练</title>
+    <script>
+      // 在样式生效前定好主题，避免深色下先闪一屏白
+      (function () {
+        try {
+          var stored = window.localStorage.getItem('speakbuddy.theme')
+          var dark =
+            stored === 'light' || stored === 'dark'
+              ? stored === 'dark'
+              : window.matchMedia('(prefers-color-scheme: dark)').matches
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        } catch (error) {
+          document.documentElement.dataset.theme = 'light'
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

@@ -378,6 +378,7 @@ async function handleClearMaterial(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .avatar-area {
@@ -397,9 +398,10 @@ async function handleClearMaterial(): Promise<void> {
   flex: 1;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: #fbfcff;
+  background: var(--color-surface-sunken);
   padding: 14px;
   display: flex;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .chat-area > * {
@@ -427,12 +429,12 @@ async function handleClearMaterial(): Promise<void> {
 }
 
 .sound-toggle:hover {
-  background: #f2f4fa;
+  background: var(--color-surface-hover);
   color: var(--color-primary);
 }
 
 .sound-toggle.is-off {
-  color: #c2c7d6;
+  color: var(--color-mark);
 }
 
 .sound-toggle svg {
@@ -465,7 +467,7 @@ async function handleClearMaterial(): Promise<void> {
 
 .control-hint {
   font-size: 12px;
-  color: #a2a8ba;
+  color: var(--color-text-faint);
 }
 
 .control-hint--error {

@@ -121,8 +121,8 @@ onBeforeUnmount(() => asrProvider.abort())
   padding: 12px 28px;
   border: none;
   border-radius: 999px;
-  background: var(--color-primary);
-  color: #fff;
+  background: var(--color-primary-fill);
+  color: var(--color-on-primary);
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
@@ -136,7 +136,7 @@ onBeforeUnmount(() => asrProvider.abort())
 }
 
 .record-button:disabled {
-  background: #c9d2f4;
+  background: var(--color-primary-disabled);
   box-shadow: none;
   cursor: not-allowed;
 }
