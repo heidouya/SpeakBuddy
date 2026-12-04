@@ -1,6 +1,6 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `7d37374`
+> 最后更新：2026-12-05，对应提交 `f8cb3c0`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
 > 落后太多时 `npm run check:docs` 会提示。
 
@@ -8,7 +8,7 @@
 
 - 工程骨架：Vue3 + Vite + TS / NestJS + TS 两个独立工程，`/api` 前缀、CORS、Vite 代理
 - 健康检查：`GET /api/health`，掉线时形象变哭脸 + 「重试连接」，掉线期间每 10 秒静默重试，恢复后自动回到待机
-- 虚拟形象：纯 SVG + CSS，`status` 驱动 idle / listening / thinking / speaking / offline 五种动效
+- 虚拟形象：纯 SVG + CSS，`status` 驱动 idle / listening / thinking / speaking / offline 五种动效；下方文案「准备就绪」带绿点、「后端暂时没响应」带红点
 - 录音与识别：浏览器 Web Speech API 封装为 `AsrProvider`，按语种设置 `recognition.lang`
 - 会话与对话：内存会话（40 条上限、2 小时空闲清理），`POST /api/chat/message`，OpenAI 兼容协议
 - 朗读与字幕：`TtsProvider` 逐句朗读 + 字幕逐句高亮，页头小喇叭开关
