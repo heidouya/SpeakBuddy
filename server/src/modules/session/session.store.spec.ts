@@ -66,21 +66,26 @@ describe('SessionStore（内存实现）', () => {
       uploadedAt: Date.now(),
     });
     await store.appendTurn(session.id, 'user', 'Hi');
-    await store.setSummary(session.id, 'Learner is named Lin.');
+    await store.setSummary(session.id, 'Learner is named Lin.', 4);
 
     const reset = await store.resetTurns(session.id);
     expect(reset.turns).toEqual([]);
     expect(reset.material.text).toBe('material');
     expect(reset.summary).toBeNull();
+    expect(reset.summaryUpTo).toBeNull();
   });
 
-  it('setSummary 写入摘要，传 null 清空', async () => {
+  it('setSummary 写入摘要与基准条数，传 null 一并清空', async () => {
     const session = await store.getOrCreate();
-    await store.setSummary(session.id, 'Likes coffee.');
-    expect((await store.find(session.id))?.summary).toBe('Likes coffee.');
+    await store.setSummary(session.id, 'Likes coffee.', 4);
+    const saved = await store.find(session.id);
+    expect(saved?.summary).toBe('Likes coffee.');
+    expect(saved?.summaryUpTo).toBe(4);
 
-    await store.setSummary(session.id, null);
-    expect((await store.find(session.id))?.summary).toBeNull();
+    await store.setSummary(session.id, null, null);
+    const cleared = await store.find(session.id);
+    expect(cleared?.summary).toBeNull();
+    expect(cleared?.summaryUpTo).toBeNull();
   });
 
   it('trimTurns 只保留最近 max 条，从最早开始删', async () => {

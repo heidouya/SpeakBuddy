@@ -31,14 +31,30 @@ describe('splitRecent', () => {
 });
 
 describe('shouldCompact', () => {
-  it('旧对话不够一批时不重算摘要', () => {
+  it('还没有摘要时，旧对话不够一批不触发', () => {
     const history = Array.from({ length: RECENT_TURNS + COMPACT_BATCH - 1 }, (_, i) => turn(i));
-    expect(shouldCompact(history, null)).toBe(false);
+    expect(shouldCompact(history, null, null)).toBe(false);
   });
 
-  it('旧对话攒够一批才触发', () => {
+  it('还没有摘要时，旧对话攒够一批才触发', () => {
     const history = Array.from({ length: RECENT_TURNS + COMPACT_BATCH }, (_, i) => turn(i));
-    expect(shouldCompact(history, null)).toBe(true);
+    expect(shouldCompact(history, null, null)).toBe(true);
+  });
+
+  it('已有摘要时，新增过时对话不够一批不重算', () => {
+    const history = Array.from({ length: RECENT_TURNS + COMPACT_BATCH + 2 }, (_, i) => turn(i));
+    // 上次摘要已吸收 4 条过时对话，现在只多了 2 条
+    expect(shouldCompact(history, 'old summary', COMPACT_BATCH)).toBe(false);
+  });
+
+  it('已有摘要时，又攒够一批新过时对话才重算', () => {
+    const history = Array.from({ length: RECENT_TURNS + COMPACT_BATCH * 2 }, (_, i) => turn(i));
+    expect(shouldCompact(history, 'old summary', COMPACT_BATCH)).toBe(true);
+  });
+
+  it('老数据摘要在但没有基准标记时，先按当前条数打底，不立刻重算', () => {
+    const history = Array.from({ length: RECENT_TURNS + COMPACT_BATCH }, (_, i) => turn(i));
+    expect(shouldCompact(history, 'old summary', null)).toBe(false);
   });
 });
 

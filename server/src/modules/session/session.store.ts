@@ -21,8 +21,8 @@ export interface SessionStore {
   /** 传 null 表示清空材料；对话历史不动 */
   setMaterial(id: string, material: SessionMaterial | null): Promise<ChatSession>
 
-  /** 写入早期对话的滚动摘要；传 null 清空 */
-  setSummary(id: string, summary: string | null): Promise<void>
+  /** 写入早期对话的滚动摘要；传 null 清空。`summaryUpTo` 是本次摘要已吸收的过时对话条数 */
+  setSummary(id: string, summary: string | null, summaryUpTo: number | null): Promise<void>
 
   /** 清空对话但保留材料，用于「重新开始一轮练习」 */
   resetTurns(id: string): Promise<ChatSession>

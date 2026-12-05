@@ -35,6 +35,8 @@ export interface ChatSession {
   material: SessionMaterial
   /** 早期对话的滚动摘要；没有可压缩的历史时为 null */
   summary: string | null
+  /** 上次摘要已吸收的过时对话条数；用来判断是否又攒够一批新对话值得重算，没有摘要时为 null */
+  summaryUpTo: number | null
   /** 对话历史，按时间先后排列 */
   turns: ChatTurn[]
 }

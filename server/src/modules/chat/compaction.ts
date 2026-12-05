@@ -23,15 +23,23 @@ export function splitRecent(
   };
 }
 
-/** 旧对话攒够一批才值得重算摘要；否则沿用现有摘要，只滑窗口 */
+/**
+ * 旧对话攒够一批才值得重算摘要；否则沿用现有摘要，只滑窗口。
+ * 已有摘要时，基准是上次摘要已吸收的过时条数；`summaryUpTo` 为空（老数据）先按当前条数打底，避免落地后立刻重算。
+ */
 export function shouldCompact(
   history: ChatTurn[],
   existingSummary: string | null,
+  summarizedUpTo: number | null,
   recentCount: number = RECENT_TURNS,
   batch: number = COMPACT_BATCH,
 ): boolean {
   const staleCount = Math.max(0, history.length - recentCount);
-  return staleCount >= batch;
+  if (!existingSummary) {
+    return staleCount >= batch;
+  }
+  const baseline = summarizedUpTo ?? staleCount;
+  return staleCount - baseline >= batch;
 }
 
 /** 摘要请求的提示词：合并旧摘要与这批旧对话，只留跨轮事实 */

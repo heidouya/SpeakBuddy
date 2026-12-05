@@ -49,6 +49,8 @@ model Session {
   /// 早期对话的滚动摘要：超出最近窗口的旧消息合并成一段事实要点，
   /// 是喂给模型的派生缓存；旧消息本身仍留在 messages 表里备查。
   summary            String?
+  /// 上次摘要已覆盖到第几条过时对话；用来判断是否又攒够一批新对话值得重算
+  summaryUpTo        Int?    @map("summary_up_to")
 
   messages Message[]
 

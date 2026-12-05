@@ -43,7 +43,9 @@ describe('ChatService 上下文摘要', () => {
 
     expect(result.reply).toBe('Hi there');
     expect(compressing).toHaveLength(1);
-    expect((await sessions.find('s1'))?.summary).toBe('Merged facts: learner is named Lin.');
+    const saved = await sessions.find('s1');
+    expect(saved?.summary).toBe('Merged facts: learner is named Lin.');
+    expect(saved?.summaryUpTo).toBe(4);
   });
 
   it('摘要调用失败时沿用旧摘要，正常回复不受影响', async () => {
@@ -57,12 +59,14 @@ describe('ChatService 上下文摘要', () => {
     };
     const { service, sessions } = makeService(llm);
     await seedHistory(sessions, 's2', SEED_COUNT);
-    await sessions.setSummary('s2', 'old summary');
+    await sessions.setSummary('s2', 'old summary', 4);
 
     const result = await service.sendMessage({ text: 'Hello', language: 'en', sessionId: 's2' });
 
     expect(result.reply).toBe('Still answering');
-    expect((await sessions.find('s2'))?.summary).toBe('old summary');
+    const kept = await sessions.find('s2');
+    expect(kept?.summary).toBe('old summary');
+    expect(kept?.summaryUpTo).toBe(4);
   });
 
   it('历史没超窗口时不发起摘要调用', async () => {

@@ -68,7 +68,7 @@ export class ChatService {
     const { recent, stale } = splitRecent(session.turns);
     let summary = session.summary;
 
-    if (shouldCompact(session.turns, summary)) {
+    if (shouldCompact(session.turns, summary, session.summaryUpTo)) {
       try {
         const merged = await this.llm.chat(
           buildSummaryMessages(summary, stale, language),
@@ -78,7 +78,7 @@ export class ChatService {
         const capped = capSummary(merged);
         if (capped) {
           summary = capped;
-          await this.sessions.setSummary(session.id, capped);
+          await this.sessions.setSummary(session.id, capped, stale.length);
         }
       } catch (error) {
         // 摘要失败不挡回复：沿用旧摘要（或纯窗口），下一轮再试
