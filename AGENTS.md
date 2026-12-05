@@ -101,6 +101,7 @@ cd server && npm run db:studio     # 浏览器里看表
 - **云库（Supabase）要用池地址**：直连域名 `db.<ref>.supabase.co` 只有 AAAA 记录，没有 IPv6 的机器会 `ENOTFOUND`。用 `aws-1-<区域>.pooler.supabase.com:5432`，且连接串要带 `?sslmode=require&uselibpqcompat=true`——pg 8.16 后 `sslmode=require` 等同 `verify-full`，不放这个开关会报 `self-signed certificate in certificate chain`（TlsConnectionError）。密码里的 `@` 要写成 `%40`
 - **`vocab_entries.id` 是 TEXT 不是 uuid 类型**：原始 SQL 里不要再写 `::uuid` 强转，`text = uuid` 没有对应运算符，会直接报错
 - **向量维度是硬的**：`EMBEDDING_DIMENSIONS` 与 `vector(1024)` 必须一致，否则写入直接失败。`EmbeddingService` 发现维度不符会返回 `null`（词条退化成按时间取），不会写脏数据；换模型要同时改 schema 并重跑迁移
+- **Prisma `Json?` 列清空不能直接赋 `null`**：写 JSON 列要清空时用 `Prisma.JsonNull`（`import { Prisma } from '../../generated/prisma/client.js'`），直接传 `null` 会报类型不匹配；对象值正常传对象即可。读回时按结构校验字段存在再还原成 `SessionScenario` 这类类型，脏数据兜底 `null`
 
 ## 不该进仓库的东西
 
