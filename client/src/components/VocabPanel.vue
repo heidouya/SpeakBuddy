@@ -2,7 +2,18 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '@/services/http'
 import { fetchVocab } from '@/services/vocab.service'
-import type { VocabEntry, VocabListResponse } from '@/types/vocab'
+import type { ReviewStatus, VocabEntry, VocabListResponse } from '@/types/vocab'
+
+/** 掌握度档位的展示文案与样式类；后端给的枚举对齐这套口径 */
+const STATUS_META: Record<ReviewStatus, { label: string; cls: string }> = {
+  new: { label: '新词', cls: 'status--new' },
+  reviewing: { label: '复习中', cls: 'status--reviewing' },
+  mastered: { label: '已掌握', cls: 'status--mastered' },
+}
+
+function statusMeta(entry: VocabEntry): { label: string; cls: string } {
+  return STATUS_META[entry.status] ?? STATUS_META.new
+}
 
 /**
  * 生词本抽屉：把 save_vocab 存下来的词摊开给人看。
@@ -63,6 +74,15 @@ function fmtDate(iso: string): string {
   }
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** 复习次数与最近复习时间；没复习过就不显示这一行 */
+function reviewMeta(entry: VocabEntry): string {
+  if (!entry.reviewCount) {
+    return ''
+  }
+  const last = entry.lastReviewAt ? ` · 最近复习 ${fmtDate(entry.lastReviewAt)}` : ''
+  return `复习 ${entry.reviewCount} 次${last}`
 }
 </script>
 
@@ -145,10 +165,12 @@ function fmtDate(iso: string): string {
               <div class="entry-top">
                 <strong class="word">{{ entry.word }}</strong>
                 <span class="lang">{{ entry.language }}</span>
+                <span class="status-badge" :class="statusMeta(entry).cls">{{ statusMeta(entry).label }}</span>
                 <time class="time" :datetime="entry.createdAt">{{ fmtDate(entry.createdAt) }}</time>
               </div>
               <p class="sentence">{{ entry.sentence }}</p>
               <p v-if="entry.source" class="source">出处：{{ entry.source }}</p>
+              <p v-if="reviewMeta(entry)" class="review">{{ reviewMeta(entry) }}</p>
             </li>
           </ul>
         </section>
@@ -317,6 +339,27 @@ function fmtDate(iso: string): string {
   text-transform: uppercase;
 }
 
+.status-badge {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.status-badge.status--new {
+  background: var(--color-surface-hover);
+  color: var(--color-text-muted);
+}
+
+.status-badge.status--reviewing {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.status-badge.status--mastered {
+  background: var(--color-surface-hover);
+  color: var(--color-success);
+}
+
 .time {
   margin-left: auto;
   font-size: 11.5px;
@@ -333,6 +376,12 @@ function fmtDate(iso: string): string {
 }
 
 .source {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--color-text-faint);
+}
+
+.review {
   margin-top: 4px;
   font-size: 11.5px;
   color: var(--color-text-faint);

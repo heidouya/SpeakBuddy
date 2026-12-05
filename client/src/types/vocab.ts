@@ -1,4 +1,6 @@
-/** 与后端 vocab.types.ts 对应 */
+/** 与后端 vocab.types.ts 对应；掌握度三档：刚存 / 练过 / 已掌握 */
+export type ReviewStatus = 'new' | 'reviewing' | 'mastered'
+
 export interface VocabEntry {
   id: string
   word: string
@@ -8,6 +10,12 @@ export interface VocabEntry {
   source: string | null
   /** ISO 时间串 */
   createdAt: string
+  /** 复习掌握度，默认 new */
+  status: ReviewStatus
+  /** 复习过几次；每次带反馈的复习都累加 */
+  reviewCount: number
+  /** 最近一次复习的 ISO 时间串；没复习过为 null */
+  lastReviewAt: string | null
 }
 
 export interface VocabListResponse {

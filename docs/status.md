@@ -78,7 +78,7 @@
 - 跑批基线（DeepSeek `deepseek-chat`，旧 11 条 × 1 次，加入 mark 用例之前）：工具五项判据全 100%；总体 91%（10/11），唯一失败是「我存过哪些词」——读到两条词条但用祈使句收尾，没有追问
 - mark 两条真实冒烟（DeepSeek，各 1 次）：2/2 主动触发 `mark_reviewed`、outcome ok、参数合法，工具轮后回复结构全过；样本仅 2，未扩样。模型把「想不起来」落档为 `unsure` 而非 `unknown`，判分器只认枚举合法性、不细判档位语义，这一处留人工读报告
 - 判分器修了一处误杀：句子以引号里的例句收尾（`Try saying this: "Could I get a latte, please?"`）会被当成一次追问，现在先把成对引号段剔掉再判；改完用旧报告回放复核，提示词批次分数不变（98%）
-- 生词本界面：页头书形图标打开右侧抽屉，列出本会话存过的词（词、语种标签、保存时间、出处句子、出处备注）。`GET /api/vocab?sessionId=…&limit=…` 是只读接口，缺 id 返回 400 `vocab_session_required`、非法 id 返回 400 `vocab_session_invalid`（只允许字母数字与 `-_.`，上限 120 字），`limit` 默认 50、上限 200；内存存储时抽屉里挂一条黄色告警「后端一重启，这些词就没了」
+- 生词本界面：页头书形图标打开右侧抽屉，列出本会话存过的词（词、语种标签、掌握度标签、保存时间、出处句子、出处备注）；掌握度三档用标签区分（新词 / 复习中 / 已掌握），复习过的词条另起一行显示复习次数与最近复习时间。`GET /api/vocab?sessionId=…&limit=…` 是只读接口，缺 id 返回 400 `vocab_session_required`、非法 id 返回 400 `vocab_session_invalid`（只允许字母数字与 `-_.`，上限 120 字），`limit` 默认 50、上限 200；内存存储时抽屉里挂一条黄色告警「后端一重启，这些词就没了」
 - pgvector 语义复习：`save_vocab` 保存时顺带把「词 + 出处句」嵌成向量写进 `embedding` 列；`list_vocab` 新增 `topic` 参数，传了就按 `<=>` 余弦距离排序取词，回填里带 `matchedBy: 'topic' | 'recent'`。没传 `topic`、没配向量服务、词条没嵌过、检索 SQL 报错，一律退回按时间取，并附一句 `topicNote` 说明
 - 向量服务是可插拔的 OpenAI 兼容 `/embeddings` 客户端（`EmbeddingService`）：`EMBEDDING_BASE_URL` / `_API_KEY` / `_MODEL` / `_DIMENSIONS`（默认 1024）/ `_SEND_DIMENSIONS`（默认 0）/ `_TIMEOUT_MS`（默认 8000）。缺配置、超时、HTTP 失败、返回空向量、维度与 `vector(1024)` 不符，全部返回 `null` 并打 warn，**从不抛错**
 - 维度截断是按需开启的：`EMBEDDING_SEND_DIMENSIONS=1` 才会在请求体里带 `dimensions`（智谱 `embedding-3`、OpenAI `text-embedding-3-*` 需要它才能输出 1024 维）；天然定维的模型（智谱 `embedding-2`、硅基流动 `bge-m3`）保持 0，避免上游把多余参数当非法字段直接 400
