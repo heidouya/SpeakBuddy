@@ -9,11 +9,13 @@ import { runAgentLoop } from './agent.loop.js';
 import { buildChatMessages, type LanguageCode } from './chat.prompt.js';
 import {
   applyToolResult,
+  detectPlanKind,
   isToolAllowed,
-  startReviewPlan,
-  wantsReview,
-  type ReviewPlan,
-} from './review-plan.js';
+  planPhase,
+  startPlan,
+  type Plan,
+  type PlanPhase,
+} from './planner.js';
 import { safeToolArgs, type ToolStepArgs } from './trace.js';
 import { matchScenario } from '../tools/scenarios.data.js';
 import { buildWrapupMessages } from './wrapup.prompt.js';
@@ -41,8 +43,8 @@ export type ChatStreamChunk =
       name: string
       outcome: 'ok' | 'miss' | 'error'
       ms: number
-      /** 复习链当前阶段；非复习对话为 idle */
-      phase: ReviewPlan['phase']
+      /** 编排计划当前阶段；自由对话为 idle */
+      phase: PlanPhase
       /** 挑出来可安全展示的短参数，不含整句与原始 JSON */
       args: ToolStepArgs
     }
@@ -177,8 +179,8 @@ export class ChatService {
 
     let reply = '';
     let toolStep = 0;
-    // 复习意图才进编排状态机；其余对话 plan 停在 idle，工具不被收紧
-    let reviewPlan: ReviewPlan = wantsReview(dto.text, language) ? startReviewPlan() : { phase: 'idle' };
+    // 按意图起编排计划；自由对话不收紧工具，复习链按步骤放行
+    let plan: Plan = startPlan(detectPlanKind(dto.text, language));
     for await (const event of runAgentLoop({
       messages,
       tools,
@@ -191,15 +193,15 @@ export class ChatService {
           credentials,
         ),
       callTool: async (call) => {
-        // 状态机这一步还不放行的工具，不真正执行，回填一句受控说明让模型收尾
-        if (!isToolAllowed(reviewPlan, call.name)) {
+        // 计划这一步还不放行的工具，不真正执行，回填一句受控说明让模型收尾
+        if (!isToolAllowed(plan, call.name)) {
           return {
             outcome: 'miss',
-            content: '当前复习步骤还不到这一步，先用已有的内容继续带练或收尾。',
+            content: '当前练习步骤还不到这一步，先用已有的内容继续带练或收尾。',
           };
         }
         const execution = await this.tools.execute(call, { language, sessionId: session.id });
-        reviewPlan = applyToolResult(reviewPlan, call.name, execution.outcome);
+        plan = applyToolResult(plan, call.name, execution.outcome);
         return { outcome: execution.outcome, content: execution.observation };
       },
     })) {
@@ -216,7 +218,7 @@ export class ChatService {
         name: event.call.name,
         outcome: event.outcome,
         ms: event.ms,
-        phase: reviewPlan.phase,
+        phase: planPhase(plan),
         args: safeToolArgs(event.call.arguments),
       };
     }
