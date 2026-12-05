@@ -1,4 +1,4 @@
-import { Body, Controller, Headers, HttpException, Post, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, HttpException, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { RateLimit } from '../rate-limit/rate-limit.decorator.js';
 import { ChatService, type SendMessageResult } from './chat.service.js';
@@ -140,5 +140,18 @@ export class ChatController {
     @Headers(LLM_PROVIDER_HEADER) rawProvider?: string,
   ): Promise<{ summary: string }> {
     return this.chatService.wrapup(dto, readLlmCredentials(rawKey, rawProvider));
+  }
+
+  /** 读本轮练习的复盘报告：轮次、工具轨迹分布、不熟词条；只读 */
+  @Get('report')
+  report(@Query('sessionId') sessionId?: string) {
+    const id = (sessionId ?? '').trim();
+    if (!id) {
+      throw new BadRequestException({ message: '缺少 sessionId', code: 'chat_session_required' });
+    }
+    if (id.length > 120 || !/^[\w.:-]+$/.test(id)) {
+      throw new BadRequestException({ message: 'sessionId 格式不对', code: 'chat_session_invalid' });
+    }
+    return this.chatService.report(id);
   }
 }

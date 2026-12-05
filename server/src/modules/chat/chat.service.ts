@@ -1,4 +1,4 @@
-import { BadGatewayException, Inject, Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LLM_PROVIDER } from '../llm/llm.tokens.js';
 import type { LlmCredentials, LlmProvider } from '../llm/llm.types.js';
@@ -28,6 +28,7 @@ import { buildTranslateMessages } from './translate.prompt.js';
 import { VOCAB_STORE } from '../vocab/vocab.tokens.js';
 import type { VocabStore } from '../vocab/vocab.types.js';
 import { pickWeakWords } from '../vocab/weak-spots.js';
+import { buildReport, type PracticeReport } from './report.js';
 
 export interface SendMessageResult {
   sessionId: string;
@@ -295,6 +296,24 @@ export class ChatService {
     );
     const summary = await this.llm.chat(messages, { temperature: 0.2, maxTokens: 220 }, credentials);
     return { summary };
+  }
+
+  /** 汇总本轮练习的复盘报告：轮次、工具轨迹分布、不熟词条；只读不落库 */
+  async report(sessionId: string): Promise<PracticeReport> {
+    const session = await this.sessions.find(sessionId);
+    if (!session) {
+      throw new NotFoundException({ message: '会话不存在', code: 'chat_session_not_found' });
+    }
+
+    let weakWords: string[] = [];
+    try {
+      const records = await this.vocab.list(sessionId, 20);
+      weakWords = pickWeakWords(records, 3).map((record) => record.word);
+    } catch (error) {
+      this.logger.warn(`复盘报告读取生词本失败，弱点清单留空（${error instanceof Error ? error.message : String(error)}）`);
+    }
+
+    return buildReport(session, weakWords);
   }
 
   /** 供后续「重新开始练习」使用，当前前端还没调用 */

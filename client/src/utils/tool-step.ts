@@ -17,6 +17,11 @@ const TOOL_LABELS: Record<string, string> = {
   lookup_online: '在线查词',
 }
 
+/** 只按工具名取动作文案；报告等没有完整步骤对象的场景用 */
+export function toolNameLabel(name: string): string {
+  return TOOL_LABELS[name] ?? '工具调用'
+}
+
 const OUTCOME_LABELS: Record<ToolStep['outcome'], string> = {
   ok: '完成',
   miss: '未找到',
@@ -25,7 +30,7 @@ const OUTCOME_LABELS: Record<ToolStep['outcome'], string> = {
 
 /** 拼成过程时间线里的一句短状态，例如「查词 borrow」 */
 export function toolStepLabel(step: ToolStep): string {
-  const action = TOOL_LABELS[step.name] ?? '工具调用'
+  const action = toolNameLabel(step.name)
   const word = step.args.word ? ` ${step.args.word}` : ''
   return `${action}${word}`
 }

@@ -7,6 +7,7 @@ import LlmSetupCard from '@/components/LlmSetupCard.vue'
 import MaterialPanel from '@/components/MaterialPanel.vue'
 import MetricsDialog from '@/components/MetricsDialog.vue'
 import Recorder from '@/components/Recorder.vue'
+import ReportPanel from '@/components/ReportPanel.vue'
 import VocabPanel from '@/components/VocabPanel.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import LanguageSelect from '@/components/layout/LanguageSelect.vue'
@@ -51,6 +52,8 @@ const metricsOpen = ref(false)
 
 /** 生词本抽屉：打开时按当前会话 id 读一次，关掉就完 */
 const vocabOpen = ref(false)
+/** 复盘报告抽屉：打开时按当前会话 id 读一次汇总 */
+const reportOpen = ref(false)
 
 /** 后端连通状态：形象表情、提示位、录音按钮都读这一份 */
 const {
@@ -723,6 +726,28 @@ async function handleClearMaterial(): Promise<void> {
           </svg>
         </button>
         <button
+          class="vocab-toggle"
+          type="button"
+          title="查看练习复盘"
+          aria-label="查看练习复盘"
+          @click="reportOpen = true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 20V10" />
+            <path d="M10 20V4" />
+            <path d="M16 20v-7" />
+            <path d="M22 20H2" />
+          </svg>
+        </button>
+        <button
           class="metrics-toggle"
           type="button"
           title="查看运行指标"
@@ -871,6 +896,7 @@ async function handleClearMaterial(): Promise<void> {
 
     <MetricsDialog :open="metricsOpen" @close="metricsOpen = false" />
     <VocabPanel :open="vocabOpen" :session-id="sessionId" @close="vocabOpen = false" />
+    <ReportPanel :open="reportOpen" :session-id="sessionId" @close="reportOpen = false" />
   </div>
 </template>
 
