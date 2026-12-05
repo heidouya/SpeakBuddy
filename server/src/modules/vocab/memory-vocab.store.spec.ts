@@ -111,4 +111,63 @@ describe('MemoryVocabStore', () => {
       expect(await store.search('s-1', [1, 0], 10)).toEqual([]);
     });
   });
+
+  describe('复习掌握度', () => {
+    it('新词默认 new、零次复习、没有复习时间', async () => {
+      const store = new MemoryVocabStore();
+      const saved = await store.save(input);
+
+      expect(saved.status).toBe('new');
+      expect(saved.reviewCount).toBe(0);
+      expect(saved.lastReviewAt).toBeNull();
+    });
+
+    it('known 逐档升掌握度，次数累加并记时间', async () => {
+      const store = new MemoryVocabStore();
+      await store.save(input);
+
+      const first = await store.markReviewed('s-1', 'look', 'en', 'known');
+      expect(first?.status).toBe('reviewing');
+      expect(first?.reviewCount).toBe(1);
+      expect(first?.lastReviewAt).toBeTruthy();
+
+      const second = await store.markReviewed('s-1', 'look', 'en', 'known');
+      expect(second?.status).toBe('mastered');
+      expect(second?.reviewCount).toBe(2);
+    });
+
+    it('unknown 把已掌握的词退回到练过', async () => {
+      const store = new MemoryVocabStore();
+      await store.save(input);
+      await store.markReviewed('s-1', 'look', 'en', 'known');
+      await store.markReviewed('s-1', 'look', 'en', 'known');
+
+      const dropped = await store.markReviewed('s-1', 'look', 'en', 'unknown');
+      expect(dropped?.status).toBe('reviewing');
+    });
+
+    it('unsure 状态不变，但复习次数照样累加', async () => {
+      const store = new MemoryVocabStore();
+      await store.save(input);
+
+      const unsure = await store.markReviewed('s-1', 'look', 'en', 'unsure');
+      expect(unsure?.status).toBe('new');
+      expect(unsure?.reviewCount).toBe(1);
+    });
+
+    it('没存过的词回写返回 null', async () => {
+      const store = new MemoryVocabStore();
+      expect(await store.markReviewed('s-1', 'nope', 'en', 'known')).toBeNull();
+    });
+
+    it('重复保存不重置已经练出的掌握度', async () => {
+      const store = new MemoryVocabStore();
+      await store.save(input);
+      await store.markReviewed('s-1', 'look', 'en', 'known');
+      const reshown = await store.save({ ...input, sentence: 'Look again.' });
+
+      expect(reshown.status).toBe('reviewing');
+      expect(reshown.reviewCount).toBe(1);
+    });
+  });
 });

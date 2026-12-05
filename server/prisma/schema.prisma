@@ -22,6 +22,11 @@ model VocabEntry {
   source    String?
   createdAt DateTime @default(now()) @map("created_at")
 
+  /// 复习掌握度：new 刚存 / reviewing 练过 / mastered 已掌握；复习闭环回写在词条上
+  status      String   @default("new")
+  reviewCount Int      @default(0) @map("review_count")
+  lastReviewAt DateTime? @map("last_review_at")
+
   /// 词的向量（pgvector）。维度要和 EMBEDDING_DIMENSIONS 一致；
   /// Prisma 不支持读写 Unsupported 列，所以向量走原始 SQL（见 prisma-vocab.store.ts）。
   /// 建表前要先 `CREATE EXTENSION IF NOT EXISTS vector;`，索引单独建：

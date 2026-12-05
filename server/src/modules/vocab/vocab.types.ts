@@ -1,3 +1,8 @@
+/** 掌握度三档：刚存 / 练过 / 已掌握 */
+export type ReviewStatus = 'new' | 'reviewing' | 'mastered';
+/** 一次复习反馈：认得 / 不熟 / 想不起来 */
+export type ReviewResult = 'known' | 'unsure' | 'unknown';
+
 /** 生词本里的一条词条：词、所属语种、遇到它的那句话 */
 export interface VocabRecord {
   id: string;
@@ -10,6 +15,12 @@ export interface VocabRecord {
   source: string | null;
   /** ISO 时间串，跨存储实现统一用字符串（内存版不必造 Date） */
   createdAt: string;
+  /** 复习掌握度，默认 new */
+  status: ReviewStatus;
+  /** 复习过几次；每次带反馈的复习都累加 */
+  reviewCount: number;
+  /** 最近一次复习的 ISO 时间串；没复习过为 null */
+  lastReviewAt: string | null;
 }
 
 export interface SaveVocabInput {
@@ -52,4 +63,14 @@ export interface VocabStore {
    * 没有向量的词条不会出现在结果里——调用方要准备好「可能一条也搜不到」。
    */
   search(sessionId: string, embedding: number[], limit: number): Promise<VocabRecord[]>;
+  /**
+   * 记录一次复习反馈：按结果推进或回退掌握度、累加次数、记最近复习时间。
+   * 词条不存在返回 null；调用方据此告诉模型「这条词没存过」。
+   */
+  markReviewed(
+    sessionId: string,
+    word: string,
+    language: string,
+    result: ReviewResult,
+  ): Promise<VocabRecord | null>;
 }

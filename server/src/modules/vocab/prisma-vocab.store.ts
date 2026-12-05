@@ -1,5 +1,12 @@
 import type { PrismaService } from '../database/prisma.service.js';
-import type { SaveVocabInput, VocabRecord, VocabStore } from './vocab.types.js';
+import { nextStatus } from './review.js';
+import type {
+  ReviewResult,
+  ReviewStatus,
+  SaveVocabInput,
+  VocabRecord,
+  VocabStore,
+} from './vocab.types.js';
 
 /** 数据库里的一行，字段名与 schema.prisma 对齐 */
 interface VocabRow {
@@ -10,6 +17,9 @@ interface VocabRow {
   sentence: string;
   source: string | null;
   createdAt: Date;
+  status: string;
+  reviewCount: number;
+  lastReviewAt: Date | null;
 }
 
 function toRecord(row: VocabRow): VocabRecord {
@@ -21,6 +31,9 @@ function toRecord(row: VocabRow): VocabRecord {
     sentence: row.sentence,
     source: row.source,
     createdAt: row.createdAt.toISOString(),
+    status: row.status as ReviewStatus,
+    reviewCount: row.reviewCount,
+    lastReviewAt: row.lastReviewAt?.toISOString() ?? null,
   };
 }
 
@@ -100,7 +113,10 @@ export class PrismaVocabStore implements VocabStore {
              language,
              sentence,
              source,
-             created_at AS "createdAt"
+             created_at AS "createdAt",
+             status,
+             review_count AS "reviewCount",
+             last_review_at AS "lastReviewAt"
       FROM vocab_entries
       WHERE session_id = ${sessionId} AND embedding IS NOT NULL
       ORDER BY embedding <=> ${vector}::vector
@@ -108,6 +124,30 @@ export class PrismaVocabStore implements VocabStore {
     `;
 
     return rows.map(toRecord);
+  }
+
+  async markReviewed(
+    sessionId: string,
+    word: string,
+    language: string,
+    result: ReviewResult,
+  ): Promise<VocabRecord | null> {
+    const existing = await this.prisma.client.vocabEntry.findUnique({
+      where: { sessionId_word_language: { sessionId, word, language } },
+    });
+    if (!existing) {
+      return null;
+    }
+
+    const row = await this.prisma.client.vocabEntry.update({
+      where: { id: existing.id },
+      data: {
+        status: nextStatus(existing.status as ReviewStatus, result),
+        reviewCount: { increment: 1 },
+        lastReviewAt: new Date(),
+      },
+    });
+    return toRecord(row);
   }
 }
 

@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { SaveVocabInput, VocabRecord, VocabStore } from './vocab.types.js';
+import { nextStatus } from './review.js';
+import type {
+  ReviewResult,
+  SaveVocabInput,
+  VocabRecord,
+  VocabStore,
+} from './vocab.types.js';
 
 /** 每个会话最多留多少条：内存存储是给本地开发和演示用的，不能无限长 */
 const MAX_PER_SESSION = 200;
@@ -35,6 +41,10 @@ export class MemoryVocabStore implements VocabStore {
       source: input.source ?? null,
       // 重复保存算更新出处，但时间也跟着刷新：复习时最近提到的排在前面
       createdAt: new Date().toISOString(),
+      // 再次遇到同一个词不重置掌握度：只刷新出处，保留练过的进度
+      status: existing?.status ?? 'new',
+      reviewCount: existing?.reviewCount ?? 0,
+      lastReviewAt: existing?.lastReviewAt ?? null,
     };
 
     session.set(key, record);
@@ -88,6 +98,31 @@ export class MemoryVocabStore implements VocabStore {
       .sort((a, b) => (b.score as number) - (a.score as number))
       .slice(0, limit)
       .map((item) => item.record);
+  }
+
+  async markReviewed(
+    sessionId: string,
+    word: string,
+    language: string,
+    result: ReviewResult,
+  ): Promise<VocabRecord | null> {
+    const session = this.bySession.get(sessionId);
+    if (!session) {
+      return null;
+    }
+    const existing = session.get(dedupeKey(language, word));
+    if (!existing) {
+      return null;
+    }
+
+    const record: VocabRecord = {
+      ...existing,
+      status: nextStatus(existing.status, result),
+      reviewCount: existing.reviewCount + 1,
+      lastReviewAt: new Date().toISOString(),
+    };
+    session.set(dedupeKey(language, word), record);
+    return record;
   }
 
   /** 余弦相似度；没有向量或维度对不上就返回 null，由调用方过滤掉 */
