@@ -1,6 +1,6 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `1e6b0ea`
+> 最后更新：2026-12-05，对应提交 `feed0c8`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
 > 落后太多时 `npm run check:docs` 会提示。
 
@@ -94,6 +94,7 @@
 - 上下文滚动摘要：最近 12 条原话保留；更早的对话合并进 `sessions.summary`（迁移 `20261205130000_session_summary`），发请求顺序是「主 system → 摘要 system 消息 → 最近原话 → 本轮问题」。摘要由一次短 `chat()` 调用生成（温度 0.2、maxTokens 200、不带工具），失败只回退旧摘要或纯窗口，不挡正常回复；`resetTurns` 一并清空摘要，旧消息仍留在 `messages` 表备查
 - 重算基准：`summary_up_to` 记录上次摘要已吸收的过时对话条数，又攒够 4 条新过时对话才重算一次，避免摘要落地后每轮都多一次模型调用；老数据摘要在但没有基准标记时，先按当前过时条数打底，不立刻重算（迁移 `20261205131000_summary_up_to`）
 - 真库实测（Supabase）：直接塞 16 条历史，早期 4 条带「名字 Lin、爱好 pottery」事实；追问名字与爱好能从摘要答出，摘要落库为 3 条英文事实要点；再跟一句闲聊未触发重算（基准标记仍为空、旧摘要保留），回复仍带着 pottery 上下文。单测覆盖选窗、批次触发、基准判定、builder 有/无摘要形态、摘要失败回退旧摘要（`compaction.spec.ts` / `chat.prompt.spec.ts` / `chat.service.spec.ts` / `session.store.spec.ts`）
+- 复习编排链：生词本词条带掌握度（new / reviewing / mastered、复习次数、最近复习时间），新增 `mark_reviewed` 工具按 `known / unsure / unknown` 回写；复习是「取词 → 带练 → 回写」的短链，工具轮默认提到 3 轮，离线断言钉住跨两轮串联。详见下面「复习编排链（已完成）」一节
 
 ## 当前对外能力
 
@@ -191,6 +192,14 @@ pgvector 单元遗留的欠账已结掉一半：真库已联调（Supabase，迁
 - 方案（取舍见 `docs/decisions.md` 两条）：滚动摘要。最近 12 条原话保留；更早的对话合并进 `sessions.summary` 一段事实摘要，发请求时排在主 system 之后、最近历史之前。摘要由一次短 `chat()` 调用生成（温度 0.2、maxTokens 200、不带工具），攒够 4 条新过时对话才重算；失败回退旧摘要，不挡回复
 - 落地：`chat/compaction.ts` 选窗 / 批次 / 基准判定纯函数 + 摘要提示词；`buildChatMessages` 支持插入摘要 system 消息；`ChatService.prepareContext` 两条对话路径（非流式 / 流式）先压缩再拼装，摘要写回会话，失败只告警回退；`SessionStore.setSummary` 同时记基准条数，`resetTurns` 清摘要与基准
 - 验收：单测覆盖选窗与批次切分、攒够批次才触发、已有摘要按新增过时条数判定、builder 有/无/空串摘要三种形态、摘要失败回退旧摘要且基准不被覆盖；真库塞 16 条历史后早期事实（Lin、pottery）能从摘要答出，再跟一句闲聊不触发重算。不配 `DATABASE_URL` 时内存实现走同一套接口与纯函数，行为一致
+
+## 复习编排链（已完成）
+
+- 掌握度落库：`vocab_entries` 加 `status`（new / reviewing / mastered）、`review_count`、`last_review_at`（迁移 `20261205140000_vocab_review_status`，手写 SQL 走 `migrate deploy`）；`VocabStore.markReviewed` 内存 / Prisma 两实现对齐，状态机抽在 `vocab/review.ts` 共用
+- 新工具 `mark_reviewed`：按 `known / unsure / unknown` 推进或回退掌握度、累加次数、记最近复习时间；词不在本里算 miss 不编造；`list_vocab` 把掌握度一起带回来
+- 编排补强：工具轮默认从 2 提到 3（硬上限仍 4），够走「取词 → 补义 → 回写」；离线管路断言钉住 `list_vocab → mark_reviewed` 跨两轮串联、前两轮 observation 逐轮回填；提示词写清复习短链：先取至多两个最生疏的词带练，练过的才回写，不整本念出来
+- 验收：单测覆盖状态机推进/回退、unsure 原地、重复保存不重置进度、两实现口径一致、工具缺参/查不到回填、loop 多轮串联与轮数兜底。真库实测：存两条词后触发复习，`list_vocab` 正常取词并带练；直接走 Prisma 存储回写，`known` 升到 reviewing、`unsure` 保持 new，次数与 `lastReviewAt` 落库正确
+- 遗留：冒烟这一轮 DeepSeek 没有主动调 `mark_reviewed`（只取了词、带了练），工具执行与回写路径由单测钉住，模型对这个新工具的主动触发率还没跑 `eval:tools` 扩样验证；掌握度只有三档粗粒度，不记每次复习明细
 
 ## 其他候选（配套加分，排在主线之后）
 
