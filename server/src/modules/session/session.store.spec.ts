@@ -108,6 +108,24 @@ describe('SessionStore（内存实现）', () => {
     expect(cleared?.summaryUpTo).toBeNull();
   });
 
+  it('情景卡随会话写入并读回；传 null 清空', async () => {
+    const session = await store.getOrCreate();
+    const card = {
+      id: 'custom',
+      title: 'Haggling at a market',
+      situation: 'The learner bargains over a price at a street market.',
+      learnerRole: 'Shopper',
+      buddyRole: 'Vendor',
+      goal: 'Ask the price, offer a counter, and agree on a deal.',
+    };
+    await store.setScenario(session.id, card);
+
+    expect((await store.find(session.id))?.scenario).toEqual(card);
+
+    await store.setScenario(session.id, null);
+    expect((await store.find(session.id))?.scenario).toBeNull();
+  });
+
   it('trimTurns 只保留最近 max 条，从最早开始删', async () => {
     const session = await store.getOrCreate();
     for (let index = 0; index < 10; index += 1) {

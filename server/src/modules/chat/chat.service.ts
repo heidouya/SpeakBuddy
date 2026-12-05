@@ -16,7 +16,7 @@ import {
   type Plan,
 } from './planner.js';
 import { safeToolArgs, type StoredToolStep, type ToolStepArgs } from './trace.js';
-import { matchScenario } from '../tools/scenarios.data.js';
+import { buildCustomScenario, matchScenario } from '../tools/scenarios.data.js';
 import { buildWrapupMessages } from './wrapup.prompt.js';
 import type { ScenarioDto } from './dto/scenario.dto.js';
 import type { WrapupDto } from './dto/wrapup.dto.js';
@@ -153,7 +153,7 @@ export class ChatService {
       history: recent,
       summary,
       userText: dto.text,
-      scenario: this.sessions.getScenario(session.id),
+      scenario: session.scenario,
       weakWords,
     });
 
@@ -193,7 +193,7 @@ export class ChatService {
       summary,
       userText: dto.text,
       tools: tools.length > 0,
-      scenario: this.sessions.getScenario(session.id),
+      scenario: session.scenario,
       weakWords,
     });
 
@@ -271,15 +271,17 @@ export class ChatService {
     return { translation };
   }
 
-  /** 开启（或切换）一个角色扮演情景；卡片挂到当前会话，不写历史；free 回到自由对话 */
+  /** 开启（或切换）一个角色扮演情景；卡片挂到当前会话并随会话落库；free 回到自由对话 */
   async startScenario(dto: ScenarioDto): Promise<{ scenario: SessionScenario | null }> {
     const session = await this.sessions.getOrCreate(dto.sessionId);
     if (dto.free) {
-      this.sessions.setScenario(session.id, null);
+      await this.sessions.setScenario(session.id, null);
       return { scenario: null };
     }
-    const card = matchScenario(dto.topic ?? '');
-    this.sessions.setScenario(session.id, card);
+    const card = dto.custom?.trim()
+      ? buildCustomScenario(dto.custom)
+      : matchScenario(dto.topic ?? '');
+    await this.sessions.setScenario(session.id, card);
     return { scenario: card };
   }
 
@@ -292,7 +294,7 @@ export class ChatService {
     const messages = buildWrapupMessages(
       session.turns,
       dto.language ?? 'en',
-      this.sessions.getScenario(session.id),
+      session.scenario,
     );
     const summary = await this.llm.chat(messages, { temperature: 0.2, maxTokens: 220 }, credentials);
     return { summary };

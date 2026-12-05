@@ -13,6 +13,12 @@ export class ScenarioDto {
   @Length(0, 200, { message: '话题请控制在 200 字符以内' })
   topic?: string;
 
+  /** 学习者自己写的自由文本情景；非空时优先于 topic 关键词匹配，合成自定义卡 */
+  @IsOptional()
+  @IsString()
+  @Length(0, 200, { message: '情景描述请控制在 200 字符以内' })
+  custom?: string;
+
   /** 为 true 时清空当前情景，回到自由对话 */
   @IsOptional()
   @IsBoolean()

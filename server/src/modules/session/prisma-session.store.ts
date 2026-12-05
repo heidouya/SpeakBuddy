@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../database/prisma.service.js';
 import type { StoredToolStep } from '../chat/trace.js';
 import {
@@ -6,6 +7,7 @@ import {
   type ChatSession,
   type ChatTurn,
   type SessionMaterial,
+  type SessionScenario,
   type TurnRole,
 } from './session.types.js';
 import type { SessionStore } from './session.store.js';
@@ -21,6 +23,7 @@ interface SessionRow {
   materialUploadedAt: Date | null;
   summary: string | null;
   summaryUpTo: number | null;
+  scenario: unknown;
 }
 
 interface MessageRow {
@@ -29,6 +32,24 @@ interface MessageRow {
   content: string;
   createdAt: Date;
   toolCalls: unknown;
+}
+
+function parseScenario(value: unknown): SessionScenario | null {
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+  const o = value as Record<string, unknown>;
+  if (typeof o.title !== 'string' || typeof o.situation !== 'string') {
+    return null;
+  }
+  return {
+    id: typeof o.id === 'string' ? o.id : 'custom',
+    title: o.title,
+    situation: o.situation,
+    learnerRole: typeof o.learnerRole === 'string' ? o.learnerRole : 'Learner',
+    buddyRole: typeof o.buddyRole === 'string' ? o.buddyRole : 'Practice partner',
+    goal: typeof o.goal === 'string' ? o.goal : '',
+  };
 }
 
 function toMaterial(row: SessionRow): SessionMaterial {
@@ -137,6 +158,16 @@ export class PrismaSessionStore implements SessionStore {
     });
   }
 
+  async setScenario(id: string, scenario: SessionScenario | null): Promise<ChatSession> {
+    const scenarioValue = scenario ? (scenario as object) : Prisma.JsonNull;
+    await this.prisma.client.session.upsert({
+      where: { id },
+      create: { id, scenario: scenarioValue, lastActiveAt: new Date() },
+      update: { scenario: scenarioValue, lastActiveAt: new Date() },
+    });
+    return this.load(id);
+  }
+
   async resetTurns(id: string): Promise<ChatSession> {
     await this.prisma.client.message.deleteMany({ where: { sessionId: id } });
     await this.prisma.client.session.update({
@@ -208,7 +239,7 @@ export class PrismaSessionStore implements SessionStore {
       material: toMaterial(row),
       summary: row.summary,
       summaryUpTo: row.summaryUpTo,
-      scenario: null,
+      scenario: parseScenario(row.scenario),
       turns,
     };
   }

@@ -1,8 +1,12 @@
 import { request } from './http'
 import type { ScenarioCard } from '@/types/scenario'
 
-/** 开启或切换一个角色扮演情景；传 free 回到自由对话；返回当前情景卡（自由对话为 null） */
-export function startScenario(options: { topic?: string; free?: boolean }): Promise<{ scenario: ScenarioCard | null }> {
+/** 开启或切换一个角色扮演情景；传 free 回到自由对话；custom 为自由文本自定义情景 */
+export function startScenario(options: {
+  topic?: string
+  custom?: string
+  free?: boolean
+}): Promise<{ scenario: ScenarioCard | null }> {
   return request('/chat/scenario', { method: 'POST', body: options })
 }
 

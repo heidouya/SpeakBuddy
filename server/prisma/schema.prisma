@@ -57,6 +57,9 @@ model Session {
   /// 上次摘要已覆盖到第几条过时对话；用来判断是否又攒够一批新对话值得重算
   summaryUpTo        Int?    @map("summary_up_to")
 
+  /// 当前进行中的角色扮演情景卡（自由对话时为 null）；随会话一起落库
+  scenario           Json?
+
   messages Message[]
 
   @@map("sessions")

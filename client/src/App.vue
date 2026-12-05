@@ -106,6 +106,8 @@ const materialError = ref('')
 const activeScenario = ref<ScenarioCard | null>(null)
 /** 情景选择弹层是否展开 */
 const scenarioMenuOpen = ref(false)
+/** 自定义情景描述：自由文本，非空时优先于预置卡 */
+const customScenarioText = ref('')
 /** 小结请求中 */
 const wrapupLoading = ref(false)
 
@@ -496,6 +498,21 @@ async function chooseScenario(topic: string, free = false): Promise<void> {
   }
 }
 
+/** 用自己写的描述开一个自定义情景；描述为空时不开 */
+async function chooseCustomScenario(): Promise<void> {
+  const custom = customScenarioText.value.trim()
+  if (!custom) {
+    return
+  }
+  scenarioMenuOpen.value = false
+  try {
+    const result = await startScenario({ custom })
+    activeScenario.value = result.scenario
+  } catch (error) {
+    chatError.value = describeError(error, '情景开启失败，请稍后再试')
+  }
+}
+
 /** 生成一段本轮练习小结，作为单独一条消息挂在历史末尾；不写回会话上下文 */
 async function handleWrapup(): Promise<void> {
   if (wrapupLoading.value) {
@@ -696,13 +713,33 @@ async function handleClearMaterial(): Promise<void> {
               <path d="M5 20a7 7 0 0 1 14 0" />
             </svg>
           </button>
-          <ul v-if="scenarioMenuOpen" class="scenario-list" role="listbox">
-            <li v-for="card in scenarioOptions" :key="card.topic">
-              <button type="button" class="scenario-option" @click="chooseScenario(card.topic, card.free)">
-                {{ card.label }}
+          <div v-if="scenarioMenuOpen" class="scenario-popover">
+            <ul class="scenario-list" role="listbox">
+              <li v-for="card in scenarioOptions" :key="card.topic">
+                <button type="button" class="scenario-option" @click="chooseScenario(card.topic, card.free)">
+                  {{ card.label }}
+                </button>
+              </li>
+            </ul>
+            <div class="scenario-custom">
+              <textarea
+                v-model="customScenarioText"
+                class="scenario-custom-input"
+                rows="2"
+                maxlength="200"
+                placeholder="自己写一个情景，例如：和房东商量房租优惠"
+                aria-label="自定义情景描述"
+              ></textarea>
+              <button
+                type="button"
+                class="scenario-custom-submit"
+                :disabled="!customScenarioText.trim()"
+                @click="chooseCustomScenario"
+              >
+                用这个情景
               </button>
-            </li>
-          </ul>
+            </div>
+          </div>
         </div>
         <button
           class="vocab-toggle"
@@ -1116,19 +1153,67 @@ async function handleClearMaterial(): Promise<void> {
   height: 19px;
 }
 
-.scenario-list {
+.scenario-popover {
   position: absolute;
   top: 40px;
   right: 0;
   z-index: 20;
-  min-width: 128px;
+  min-width: 168px;
   padding: 6px;
-  list-style: none;
-  margin: 0;
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
   border-radius: 10px;
   box-shadow: var(--shadow-popup);
+}
+
+.scenario-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.scenario-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.scenario-custom-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.scenario-custom-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+
+.scenario-custom-submit {
+  align-self: flex-end;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 6px;
+  background: var(--color-primary);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.scenario-custom-submit:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .scenario-option {

@@ -64,6 +64,30 @@ export const SCENARIO_CARDS: ScenarioCard[] = [
   },
 ];
 
+/** 学习者自己描述的自由文本情景；角色与目标用中性占位，落地对话时由模型翻成练习语种 */
+export interface CustomScenario {
+  id: string;
+  title: string;
+  situation: string;
+  learnerRole: string;
+  buddyRole: string;
+  goal: string;
+}
+
+/** 由一段自由描述合成一张自定义情景卡：描述即场景背景，角色用中性占位 */
+export function buildCustomScenario(description: string): CustomScenario {
+  const situation = description.trim();
+  const title = situation.length > 40 ? `${situation.slice(0, 40)}…` : situation;
+  return {
+    id: 'custom',
+    title,
+    situation,
+    learnerRole: 'Learner',
+    buddyRole: 'Practice partner',
+    goal: 'Play out the situation the learner described together.',
+  };
+}
+
 /** 按话题关键词挑一张卡；没匹配上就退回日常闲聊卡片 */
 export function matchScenario(topic: string): ScenarioCard {
   const haystack = topic.trim().toLowerCase();

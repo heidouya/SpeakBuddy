@@ -4,6 +4,7 @@ import {
   EMPTY_MATERIAL,
   type ChatSession,
   type SessionMaterial,
+  type SessionScenario,
   type TurnRole,
 } from './session.types.js';
 import type { SessionStore } from './session.store.js';
@@ -74,6 +75,13 @@ export class MemorySessionStore implements SessionStore {
     const session = await this.getOrCreate(id);
     session.summary = summary;
     session.summaryUpTo = summaryUpTo;
+  }
+
+  async setScenario(id: string, scenario: SessionScenario | null): Promise<ChatSession> {
+    const session = await this.getOrCreate(id);
+    session.scenario = scenario ? { ...scenario } : null;
+    session.updatedAt = Date.now();
+    return session;
   }
 
   async resetTurns(id: string): Promise<ChatSession> {

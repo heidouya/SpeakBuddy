@@ -23,8 +23,6 @@ export class SessionService {
   private static readonly PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
   private lastPruneAt = 0;
-  /** 运行时情景卡：不落库，重启后随内存一起复位；键是会话 id */
-  private readonly scenarioBySession = new Map<string, SessionScenario>();
 
   constructor(@Inject(SESSION_STORE) private readonly store: SessionStore) {}
 
@@ -68,27 +66,17 @@ export class SessionService {
     return this.store.setSummary(id, summary, summaryUpTo);
   }
 
-  /** 挂上当前角色扮演情景；传 null 回到自由对话 */
-  setScenario(id: string, scenario: SessionScenario | null): void {
-    if (scenario) {
-      this.scenarioBySession.set(id, scenario);
-    } else {
-      this.scenarioBySession.delete(id);
-    }
+  /** 挂上当前角色扮演情景；传 null 回到自由对话，随会话一起落库 */
+  setScenario(id: string, scenario: SessionScenario | null): Promise<ChatSession> {
+    return this.store.setScenario(id, scenario);
   }
 
-  getScenario(id: string): SessionScenario | null {
-    return this.scenarioBySession.get(id) ?? null;
-  }
-
-  /** 清空对话但保留材料，用于「重新开始一轮练习」 */
+  /** 清空对话但保留材料与情景，用于「重新开始一轮练习」 */
   resetTurns(id: string): Promise<ChatSession> {
-    this.scenarioBySession.delete(id);
     return this.store.resetTurns(id);
   }
 
   remove(id: string): Promise<void> {
-    this.scenarioBySession.delete(id);
     return this.store.remove(id);
   }
 
