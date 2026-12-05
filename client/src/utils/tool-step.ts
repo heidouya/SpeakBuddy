@@ -13,6 +13,8 @@ const TOOL_LABELS: Record<string, string> = {
   save_vocab: '记入生词本',
   list_vocab: '复习生词',
   mark_reviewed: '记录复习反馈',
+  practice_scenario: '取情景卡',
+  lookup_online: '在线查词',
 }
 
 const OUTCOME_LABELS: Record<ToolStep['outcome'], string> = {

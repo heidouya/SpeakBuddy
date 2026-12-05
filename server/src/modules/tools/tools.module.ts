@@ -4,6 +4,7 @@ import { VocabModule } from '../vocab/vocab.module.js';
 import { ListVocabTool } from './list-vocab.tool.js';
 import { LookupWordTool } from './lookup-word.tool.js';
 import { MarkReviewedTool } from './mark-reviewed.tool.js';
+import { OnlineDictionaryTool } from './online-dictionary.tool.js';
 import { PracticeScenarioTool } from './practice-scenario.tool.js';
 import { SaveVocabTool } from './save-vocab.tool.js';
 import { ToolsService } from './tools.service.js';
@@ -25,6 +26,7 @@ import type { AgentTool } from './tools.types.js';
     ListVocabTool,
     MarkReviewedTool,
     PracticeScenarioTool,
+    OnlineDictionaryTool,
     {
       provide: AGENT_TOOLS,
       useFactory: (
@@ -33,8 +35,16 @@ import type { AgentTool } from './tools.types.js';
         list: ListVocabTool,
         mark: MarkReviewedTool,
         scenario: PracticeScenarioTool,
-      ): AgentTool[] => [lookup, save, list, mark, scenario],
-      inject: [LookupWordTool, SaveVocabTool, ListVocabTool, MarkReviewedTool, PracticeScenarioTool],
+        online: OnlineDictionaryTool,
+      ): AgentTool[] => [lookup, save, list, mark, scenario, online],
+      inject: [
+        LookupWordTool,
+        SaveVocabTool,
+        ListVocabTool,
+        MarkReviewedTool,
+        PracticeScenarioTool,
+        OnlineDictionaryTool,
+      ],
     },
     ToolsService,
   ],
