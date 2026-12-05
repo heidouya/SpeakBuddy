@@ -4,6 +4,7 @@ import type { ToolCallOutcome } from '../metrics/metrics.types.js';
 import type { LlmToolCall, LlmToolDefinition } from '../llm/llm.types.js';
 import { ListVocabTool } from './list-vocab.tool.js';
 import { LookupWordTool } from './lookup-word.tool.js';
+import { MarkReviewedTool } from './mark-reviewed.tool.js';
 import { SaveVocabTool } from './save-vocab.tool.js';
 import type { AgentTool, ToolContext, ToolExecution } from './tools.types.js';
 
@@ -23,9 +24,10 @@ export class ToolsService {
     lookupWord: LookupWordTool,
     saveVocab: SaveVocabTool,
     listVocab: ListVocabTool,
+    markReviewed: MarkReviewedTool,
     private readonly metrics: MetricsService,
   ) {
-    for (const tool of [lookupWord, saveVocab, listVocab]) {
+    for (const tool of [lookupWord, saveVocab, listVocab, markReviewed]) {
       this.registry.set(tool.definition.function.name, tool);
     }
     this.definitions = [...this.registry.values()].map((tool) => tool.definition);

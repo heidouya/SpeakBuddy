@@ -1,6 +1,7 @@
 import type { EmbeddingService } from '../vocab/embedding.service.js';
 import { MemoryVocabStore } from '../vocab/memory-vocab.store.js';
 import { ListVocabTool } from './list-vocab.tool.js';
+import { MarkReviewedTool } from './mark-reviewed.tool.js';
 import { SaveVocabTool } from './save-vocab.tool.js';
 import type { ToolContext } from './tools.types.js';
 
@@ -215,5 +216,62 @@ describe('list_vocab', () => {
       expect(payload.topicNote).toContain('没能按话题挑');
       expect(payload.count).toBe(1);
     });
+  });
+});
+
+describe('mark_reviewed', () => {
+  function setup() {
+    const store = new MemoryVocabStore();
+    const save = new SaveVocabTool(store, noEmbedder);
+    const mark = new MarkReviewedTool(store);
+    return { store, save, mark };
+  }
+
+  it('认得就把词推进到 reviewing，回填状态与次数', async () => {
+    const { save, mark } = setup();
+    await save.execute({ word: 'look', sentence: 'You look tired.' }, context);
+
+    const result = await mark.execute({ word: 'look', result: 'known' }, context);
+
+    expect(result.outcome).toBe('ok');
+    const payload = JSON.parse(result.content) as {
+      recorded: boolean;
+      status: string;
+      reviewCount: number;
+    };
+    expect(payload.recorded).toBe(true);
+    expect(payload.status).toBe('reviewing');
+    expect(payload.reviewCount).toBe(1);
+  });
+
+  it('词不在生词本里算 miss，不编复习记录', async () => {
+    const { mark } = setup();
+
+    const result = await mark.execute({ word: 'ghost', result: 'known' }, context);
+
+    expect(result.outcome).toBe('miss');
+    expect(JSON.parse(result.content)).toMatchObject({ recorded: false });
+  });
+
+  it('result 非法或缺失时回填说明，不写库', async () => {
+    const { save, mark, store } = setup();
+    await save.execute({ word: 'look', sentence: 'You look tired.' }, context);
+
+    expect((await mark.execute({ word: 'look' }, context)).outcome).toBe('miss');
+    expect((await mark.execute({ word: 'look', result: 'maybe' }, context)).outcome).toBe('miss');
+    expect((await store.list('s-1', 10))[0].reviewCount).toBe(0);
+  });
+
+  it('list_vocab 把掌握度一起带回来', async () => {
+    const { save, store, mark } = setup();
+    const list = new ListVocabTool(store, noEmbedder);
+    await save.execute({ word: 'look', sentence: 'You look tired.' }, context);
+    await mark.execute({ word: 'look', result: 'known' }, context);
+
+    const payload = JSON.parse((await list.execute({}, context)).content) as {
+      entries: Array<{ status: string; reviewCount: number }>;
+    };
+    expect(payload.entries[0].status).toBe('reviewing');
+    expect(payload.entries[0].reviewCount).toBe(1);
   });
 });

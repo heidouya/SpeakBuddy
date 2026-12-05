@@ -76,6 +76,9 @@ export class ListVocabTool implements AgentTool {
           language: record.language,
           sentence: record.sentence.slice(0, SENTENCE_PREVIEW),
           savedAt: record.createdAt,
+          status: record.status,
+          reviewCount: record.reviewCount,
+          lastReviewAt: record.lastReviewAt,
         })),
       }),
     };

@@ -4,6 +4,7 @@ import type { EmbeddingService } from '../vocab/embedding.service.js';
 import { MemoryVocabStore } from '../vocab/memory-vocab.store.js';
 import { ListVocabTool } from './list-vocab.tool.js';
 import { LookupWordTool } from './lookup-word.tool.js';
+import { MarkReviewedTool } from './mark-reviewed.tool.js';
 import { SaveVocabTool } from './save-vocab.tool.js';
 import { ToolsService } from './tools.service.js';
 import type { AgentTool, ToolContext } from './tools.types.js';
@@ -24,6 +25,7 @@ function create(extraTools: AgentTool[] = []): {
     new LookupWordTool(),
     new SaveVocabTool(store, noEmbedder),
     new ListVocabTool(store, noEmbedder),
+    new MarkReviewedTool(store),
     metrics,
   );
 

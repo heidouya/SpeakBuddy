@@ -3,6 +3,7 @@ import { MetricsModule } from '../metrics/metrics.module.js';
 import { VocabModule } from '../vocab/vocab.module.js';
 import { ListVocabTool } from './list-vocab.tool.js';
 import { LookupWordTool } from './lookup-word.tool.js';
+import { MarkReviewedTool } from './mark-reviewed.tool.js';
 import { SaveVocabTool } from './save-vocab.tool.js';
 import { ToolsService } from './tools.service.js';
 
@@ -13,7 +14,7 @@ import { ToolsService } from './tools.service.js';
  */
 @Module({
   imports: [MetricsModule, VocabModule],
-  providers: [LookupWordTool, SaveVocabTool, ListVocabTool, ToolsService],
+  providers: [LookupWordTool, SaveVocabTool, ListVocabTool, MarkReviewedTool, ToolsService],
   exports: [ToolsService],
 })
 export class ToolsModule {}
