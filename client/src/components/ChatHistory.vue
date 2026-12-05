@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { ChatMessage } from '@/types/chat'
 import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
 import { splitSentences } from '@/utils/text'
-import { toolStepLabel, toolStepOutcomeLabel } from '@/utils/tool-step'
+import { toolStepLabel, toolStepOutcomeLabel, toolStepPhaseLabel } from '@/utils/tool-step'
 
 /**
  * 对话字幕区。
@@ -121,6 +121,7 @@ watch(
       <div v-if="message.steps?.length" class="steps">
         <div v-for="step in message.steps" :key="step.step" class="step">
           <span class="step-dot" :class="`step--${step.outcome}`" aria-hidden="true" />
+          <span v-if="toolStepPhaseLabel(step.phase)" class="step-phase">{{ toolStepPhaseLabel(step.phase) }}</span>
           <span class="step-label">{{ toolStepLabel(step) }}</span>
           <span class="step-outcome">{{ toolStepOutcomeLabel(step.outcome) }}</span>
           <span class="step-ms">{{ step.ms }}ms</span>
@@ -359,6 +360,14 @@ watch(
 
 .step--error .step-dot {
   background: var(--color-danger);
+}
+
+.step-phase {
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 10.5px;
 }
 
 .step-label {

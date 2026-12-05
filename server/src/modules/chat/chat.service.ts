@@ -7,6 +7,13 @@ import type { ChatSession, ChatTurn } from '../session/session.types.js';
 import { ToolsService } from '../tools/tools.service.js';
 import { runAgentLoop } from './agent.loop.js';
 import { buildChatMessages, type LanguageCode } from './chat.prompt.js';
+import {
+  applyToolResult,
+  isToolAllowed,
+  startReviewPlan,
+  wantsReview,
+  type ReviewPlan,
+} from './review-plan.js';
 import { safeToolArgs, type ToolStepArgs } from './trace.js';
 import { buildSummaryMessages, capSummary, shouldCompact, splitRecent } from './compaction.js';
 import type { SendMessageDto } from './dto/send-message.dto.js';
@@ -29,6 +36,8 @@ export type ChatStreamChunk =
       name: string
       outcome: 'ok' | 'miss' | 'error'
       ms: number
+      /** 复习链当前阶段；非复习对话为 idle */
+      phase: ReviewPlan['phase']
       /** 挑出来可安全展示的短参数，不含整句与原始 JSON */
       args: ToolStepArgs
     }
@@ -161,6 +170,8 @@ export class ChatService {
 
     let reply = '';
     let toolStep = 0;
+    // 复习意图才进编排状态机；其余对话 plan 停在 idle，工具不被收紧
+    let reviewPlan: ReviewPlan = wantsReview(dto.text, language) ? startReviewPlan() : { phase: 'idle' };
     for await (const event of runAgentLoop({
       messages,
       tools,
@@ -173,7 +184,15 @@ export class ChatService {
           credentials,
         ),
       callTool: async (call) => {
+        // 状态机这一步还不放行的工具，不真正执行，回填一句受控说明让模型收尾
+        if (!isToolAllowed(reviewPlan, call.name)) {
+          return {
+            outcome: 'miss',
+            content: '当前复习步骤还不到这一步，先用已有的内容继续带练或收尾。',
+          };
+        }
         const execution = await this.tools.execute(call, { language, sessionId: session.id });
+        reviewPlan = applyToolResult(reviewPlan, call.name, execution.outcome);
         return { outcome: execution.outcome, content: execution.observation };
       },
     })) {
@@ -190,6 +209,7 @@ export class ChatService {
         name: event.call.name,
         outcome: event.outcome,
         ms: event.ms,
+        phase: reviewPlan.phase,
         args: safeToolArgs(event.call.arguments),
       };
     }

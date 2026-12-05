@@ -1,4 +1,11 @@
-import type { ToolStep } from '@/types/chat'
+import type { ReviewPhase, ToolStep } from '@/types/chat'
+
+/** 复习阶段 → 时间线上的短标签；idle/done 不显示阶段 */
+const PHASE_LABELS: Partial<Record<ReviewPhase, string>> = {
+  fetch: '取词',
+  drill: '带练',
+  record: '回写',
+}
 
 /** 工具名 → 界面上的人话动作；没登记过的工具退回到通用文案 */
 const TOOL_LABELS: Record<string, string> = {
@@ -23,4 +30,9 @@ export function toolStepLabel(step: ToolStep): string {
 
 export function toolStepOutcomeLabel(outcome: ToolStep['outcome']): string {
   return OUTCOME_LABELS[outcome]
+}
+
+/** 复习阶段标签；非复习步骤返回空串，不占位置 */
+export function toolStepPhaseLabel(phase: ReviewPhase): string {
+  return PHASE_LABELS[phase] ?? ''
 }

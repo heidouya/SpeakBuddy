@@ -3,6 +3,9 @@ import type { LanguageCode } from './language'
 /** 对话消息模型，用户与陪练共用一套结构 */
 export type MessageRole = 'user' | 'assistant'
 
+/** 复习链阶段；非复习对话为 idle */
+export type ReviewPhase = 'idle' | 'fetch' | 'drill' | 'record' | 'done'
+
 /** 一次工具调用的过程记录：只用于界面上排一条时间线，不参与回复文本 */
 export interface ToolStep {
   /** 本次回复内的步骤序号，从 1 开始 */
@@ -11,6 +14,8 @@ export interface ToolStep {
   outcome: 'ok' | 'miss' | 'error'
   /** 工具执行耗时（毫秒） */
   ms: number
+  /** 复习链当前阶段；非复习对话为 idle */
+  phase: ReviewPhase
   /** 后端挑出来可安全展示的短参数 */
   args: { word?: string; result?: string }
 }

@@ -93,6 +93,7 @@ export class ChatController {
             name: chunk.name,
             outcome: chunk.outcome,
             ms: chunk.ms,
+            phase: chunk.phase,
             args: chunk.args,
           });
         } else {
