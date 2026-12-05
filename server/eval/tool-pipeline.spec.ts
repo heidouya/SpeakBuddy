@@ -47,10 +47,12 @@ async function runScript(
   const metrics = new MetricsService();
   const store = options.store ?? new MemoryVocabStore();
   const tools = new ToolsService(
-    new LookupWordTool(),
-    new SaveVocabTool(store, noEmbedder),
-    new ListVocabTool(store, noEmbedder),
-    new MarkReviewedTool(store),
+    [
+      new LookupWordTool(),
+      new SaveVocabTool(store, noEmbedder),
+      new ListVocabTool(store, noEmbedder),
+      new MarkReviewedTool(store),
+    ],
     metrics,
   );
 

@@ -1,11 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { MetricsService } from '../metrics/metrics.service.js';
 import type { ToolCallOutcome } from '../metrics/metrics.types.js';
 import type { LlmToolCall, LlmToolDefinition } from '../llm/llm.types.js';
-import { ListVocabTool } from './list-vocab.tool.js';
-import { LookupWordTool } from './lookup-word.tool.js';
-import { MarkReviewedTool } from './mark-reviewed.tool.js';
-import { SaveVocabTool } from './save-vocab.tool.js';
+import { AGENT_TOOLS } from './tools.tokens.js';
 import type { AgentTool, ToolContext, ToolExecution } from './tools.types.js';
 
 /**
@@ -21,14 +18,15 @@ export class ToolsService {
   private readonly definitions: LlmToolDefinition[];
 
   constructor(
-    lookupWord: LookupWordTool,
-    saveVocab: SaveVocabTool,
-    listVocab: ListVocabTool,
-    markReviewed: MarkReviewedTool,
+    @Inject(AGENT_TOOLS) tools: AgentTool[],
     private readonly metrics: MetricsService,
   ) {
-    for (const tool of [lookupWord, saveVocab, listVocab, markReviewed]) {
-      this.registry.set(tool.definition.function.name, tool);
+    for (const tool of tools) {
+      const name = tool.definition.function.name;
+      // 同名工具先注册的生效，避免后面的静默盖掉
+      if (!this.registry.has(name)) {
+        this.registry.set(name, tool);
+      }
     }
     this.definitions = [...this.registry.values()].map((tool) => tool.definition);
   }

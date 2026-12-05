@@ -21,27 +21,14 @@ function create(extraTools: AgentTool[] = []): {
 } {
   const metrics = new MetricsService();
   const store = new MemoryVocabStore();
-  const service = new ToolsService(
+  const tools: AgentTool[] = [
     new LookupWordTool(),
     new SaveVocabTool(store, noEmbedder),
     new ListVocabTool(store, noEmbedder),
     new MarkReviewedTool(store),
-    metrics,
-  );
-
-  // 测试里需要注入一个会抛错的工具，走反射把它塞进注册表（生产代码里没有这类工具）
-  for (const tool of extraTools) {
-    (service as unknown as { registry: Map<string, AgentTool> }).registry.set(
-      tool.definition.function.name,
-      tool,
-    );
-    (
-      service as unknown as { definitions: unknown[] }
-    ).definitions = [
-      ...(service as unknown as { definitions: unknown[] }).definitions,
-      tool.definition,
-    ];
-  }
+    ...extraTools,
+  ];
+  const service = new ToolsService(tools, metrics);
 
   return { service, metrics, store };
 }

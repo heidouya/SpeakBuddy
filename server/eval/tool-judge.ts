@@ -63,7 +63,7 @@ const REQUIRED_ARGS: Record<ToolName, string[]> = {
 const REVIEW_RESULTS = ['known', 'unsure', 'unknown'] as const;
 
 /** 工具名、observation 的键名：出现在回复里就说明模型把内部细节说漏了 */
-const LEAK_TOKENS = ['lookup_word', 'save_vocab', 'list_vocab', 'mark_reviewed', 'observation', 'tool_calls'];
+const LEAK_TOKENS = ['lookup_word', 'save_vocab', 'list_vocab', 'mark_reviewed', 'practice_scenario', 'observation', 'tool_calls'];
 const LEAK_PATTERN = /"(saved|found|count|entries|storedIn|note)"\s*:/;
 
 export function judgeToolRun(input: ToolJudgeInput): ToolCheckResult[] {

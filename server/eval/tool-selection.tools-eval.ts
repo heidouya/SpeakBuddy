@@ -305,10 +305,12 @@ describe('工具选择评测', () => {
       // 用真实的 EmbeddingService：配了向量服务就顺手验证语义那条路，没配就退回按时间
       const embedder = new EmbeddingService(configStub);
       const tools = new ToolsService(
-        new LookupWordTool(),
-        new SaveVocabTool(store, embedder),
-        new ListVocabTool(store, embedder),
-        new MarkReviewedTool(store),
+        [
+          new LookupWordTool(),
+          new SaveVocabTool(store, embedder),
+          new ListVocabTool(store, embedder),
+          new MarkReviewedTool(store),
+        ],
         metrics,
       );
 
