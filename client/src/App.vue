@@ -363,6 +363,16 @@ async function requestReply(text: string): Promise<void> {
         onSession: (id) => {
           sessionId.value = id
         },
+        onTool: (step) => {
+          // 工具轮可能在第一段文字之前就发生：先把助手气泡建出来挂步骤，
+          // 否则过程态要等模型开口才看得到
+          if (!replyMessage.value) {
+            replyMessage.value = createMessage('assistant', '', language.value)
+            replyMessage.value.steps = []
+            messages.value.push(replyMessage.value)
+          }
+          replyMessage.value.steps?.push(step)
+        },
         onDelta: (delta) => {
           streaming.value = true
           if (!replyMessage.value) {

@@ -1,6 +1,6 @@
 import { ApiError, readApiError } from './http'
 import { llmRequestHeaders } from './llm-key.store'
-import type { SendMessagePayload, SendMessageResponse } from '@/types/chat'
+import type { SendMessagePayload, SendMessageResponse, ToolStep } from '@/types/chat'
 
 const API_PREFIX = '/api'
 
@@ -24,6 +24,8 @@ export interface StreamCallbacks {
   onSession?: (sessionId: string) => void
   /** 一段增量文本 */
   onDelta?: (text: string) => void
+  /** 一次工具调用完成；用于界面上排过程时间线 */
+  onTool?: (step: ToolStep) => void
 }
 
 export interface StreamResult {
@@ -137,6 +139,9 @@ export async function streamMessage(
           }
           reply += text
           callbacks.onDelta?.(text)
+        } else if (event === 'tool') {
+          const step = JSON.parse(data) as ToolStep
+          callbacks.onTool?.(step)
         } else if (event === 'done') {
           finished = true
           reply = (JSON.parse(data) as { reply: string }).reply

@@ -3,6 +3,18 @@ import type { LanguageCode } from './language'
 /** 对话消息模型，用户与陪练共用一套结构 */
 export type MessageRole = 'user' | 'assistant'
 
+/** 一次工具调用的过程记录：只用于界面上排一条时间线，不参与回复文本 */
+export interface ToolStep {
+  /** 本次回复内的步骤序号，从 1 开始 */
+  step: number
+  name: string
+  outcome: 'ok' | 'miss' | 'error'
+  /** 工具执行耗时（毫秒） */
+  ms: number
+  /** 后端挑出来可安全展示的短参数 */
+  args: { word?: string; result?: string }
+}
+
 export interface ChatMessage {
   /** 前端本地唯一 id，用于列表渲染的 key */
   id: string
@@ -12,6 +24,8 @@ export interface ChatMessage {
   createdAt: number
   /** 这条回复所属的练习语种，译文请求时回传给后端做源语言提示 */
   language?: LanguageCode
+  /** 这次回复走过的工具步骤，按调用顺序排列 */
+  steps?: ToolStep[]
   /** 懒加载的中文译文；未请求过为 undefined，只存内存 */
   translation?: string
   /** 译文请求中 */

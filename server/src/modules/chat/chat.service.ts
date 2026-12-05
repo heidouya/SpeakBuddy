@@ -7,6 +7,7 @@ import type { ChatSession, ChatTurn } from '../session/session.types.js';
 import { ToolsService } from '../tools/tools.service.js';
 import { runAgentLoop } from './agent.loop.js';
 import { buildChatMessages, type LanguageCode } from './chat.prompt.js';
+import { safeToolArgs, type ToolStepArgs } from './trace.js';
 import { buildSummaryMessages, capSummary, shouldCompact, splitRecent } from './compaction.js';
 import type { SendMessageDto } from './dto/send-message.dto.js';
 import type { TranslateDto } from './dto/translate.dto.js';
@@ -21,7 +22,16 @@ export interface SendMessageResult {
 export type ChatStreamChunk =
   | { type: 'session'; sessionId: string }
   | { type: 'delta'; text: string }
-  | { type: 'tool'; name: string; outcome: 'ok' | 'miss' | 'error'; ms: number }
+  | {
+      type: 'tool'
+      /** 本次回复内的工具步骤序号，从 1 开始，方便界面排成一条时间线 */
+      step: number
+      name: string
+      outcome: 'ok' | 'miss' | 'error'
+      ms: number
+      /** 挑出来可安全展示的短参数，不含整句与原始 JSON */
+      args: ToolStepArgs
+    }
   | { type: 'done'; reply: string };
 
 /** 工具轮数用尽、模型还在要工具时的兜底；用练习语种说，别突然冒一句英文 */
@@ -150,6 +160,7 @@ export class ChatService {
     yield { type: 'session', sessionId: session.id };
 
     let reply = '';
+    let toolStep = 0;
     for await (const event of runAgentLoop({
       messages,
       tools,
@@ -172,7 +183,15 @@ export class ChatService {
         continue;
       }
 
-      yield { type: 'tool', name: event.call.name, outcome: event.outcome, ms: event.ms };
+      toolStep += 1;
+      yield {
+        type: 'tool',
+        step: toolStep,
+        name: event.call.name,
+        outcome: event.outcome,
+        ms: event.ms,
+        args: safeToolArgs(event.call.arguments),
+      };
     }
 
     const trimmed = reply.trim();

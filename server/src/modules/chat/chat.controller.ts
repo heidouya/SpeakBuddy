@@ -43,8 +43,8 @@ export class ChatController {
   /**
    * 流式回复。事件序列：session →（tool →）delta（多次）→ done，出错时以 error 收尾。
    *
-   * `tool` 是模型这一轮查了什么（只有名字、结局与耗时，不带参数和返回内容），
-   * 前端用它显示「正在查词」，不用它拼回复。
+   * `tool` 是模型这一轮调了什么（步骤序号、名字、结局、耗时，外加挑出来的短参数；
+   * 不带整句与返回正文），前端用它排一条过程时间线，不用它拼回复。
    *
    * 用命名事件而不是单一 info 事件，前端按事件名分支处理即可，
    * 不用在每条消息里再判断一次类型。
@@ -88,7 +88,13 @@ export class ChatController {
         } else if (chunk.type === 'delta') {
           write('delta', { text: chunk.text });
         } else if (chunk.type === 'tool') {
-          write('tool', { name: chunk.name, outcome: chunk.outcome, ms: chunk.ms });
+          write('tool', {
+            step: chunk.step,
+            name: chunk.name,
+            outcome: chunk.outcome,
+            ms: chunk.ms,
+            args: chunk.args,
+          });
         } else {
           write('done', { reply: chunk.reply });
         }

@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { ChatMessage } from '@/types/chat'
 import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
 import { splitSentences } from '@/utils/text'
+import { toolStepLabel, toolStepOutcomeLabel } from '@/utils/tool-step'
 
 /**
  * 对话字幕区。
@@ -66,8 +67,19 @@ async function scrollToBottom(smooth = true): Promise<void> {
  */
 const tailLength = computed(() => props.messages.at(-1)?.text.length ?? 0)
 
+/** 已经建出空助手气泡（工具轮先到）时，不再单独挂一个「正在思考」气泡，避免重复 */
+const showPending = computed(() => {
+  const last = props.messages.at(-1)
+  return props.pending && !(last?.role === 'assistant' && last.text === '')
+})
+
+/** 工具步骤数也参与滚动触发：步骤追加时文字还没长，光看长度不会滚 */
+const stepCount = computed(() =>
+  props.messages.reduce((sum, message) => sum + (message.steps?.length ?? 0), 0),
+)
+
 watch(
-  () => [props.messages.length, tailLength.value, props.interim, props.pending, props.speakingId],
+  () => [props.messages.length, tailLength.value, stepCount.value, props.interim, props.pending, props.speakingId],
   (next, previous) => {
     // 新消息进来时平滑滚动；流式吐字时每几十毫秒一次，用平滑动画会互相叠加、看起来发飘
     const isNewMessage = !previous || next[0] !== previous[0]
@@ -90,18 +102,30 @@ watch(
       :class="`bubble--${message.role}`"
     >
       <span class="role">{{ message.role === 'user' ? '你' : 'Buddy' }}</span>
-      <!-- 正在朗读的回复按句高亮，读完的句子恢复常色 -->
-      <p v-if="speakingId === message.id" class="text text--speaking">
-        <span
-          v-for="(sentence, index) in splitSentences(message.text, props.language)"
-          :key="index"
-          class="sentence"
-          :class="{ 'sentence--active': index === speakingSentence }"
-        >
-          {{ sentence }}{{ ' ' }}
-        </span>
-      </p>
-      <p v-else class="text">{{ message.text }}</p>
+      <p v-if="!message.text" class="text text--pending">正在处理…</p>
+      <template v-else>
+        <!-- 正在朗读的回复按句高亮，读完的句子恢复常色 -->
+        <p v-if="speakingId === message.id" class="text text--speaking">
+          <span
+            v-for="(sentence, index) in splitSentences(message.text, props.language)"
+            :key="index"
+            class="sentence"
+            :class="{ 'sentence--active': index === speakingSentence }"
+          >
+            {{ sentence }}{{ ' ' }}
+          </span>
+        </p>
+        <p v-else class="text">{{ message.text }}</p>
+      </template>
+
+      <div v-if="message.steps?.length" class="steps">
+        <div v-for="step in message.steps" :key="step.step" class="step">
+          <span class="step-dot" :class="`step--${step.outcome}`" aria-hidden="true" />
+          <span class="step-label">{{ toolStepLabel(step) }}</span>
+          <span class="step-outcome">{{ toolStepOutcomeLabel(step.outcome) }}</span>
+          <span class="step-ms">{{ step.ms }}ms</span>
+        </div>
+      </div>
 
       <p
         v-if="message.role === 'assistant' && message.translation && translationOpen[message.id] !== false"
@@ -164,7 +188,7 @@ watch(
       <p class="text">{{ interim }}</p>
     </div>
 
-    <div v-if="pending" class="bubble bubble--assistant bubble--pending">
+    <div v-if="showPending" class="bubble bubble--assistant bubble--pending">
       <span class="role">Buddy</span>
       <p class="text">正在思考…</p>
     </div>
@@ -295,6 +319,60 @@ watch(
 .text {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.text--pending {
+  opacity: 0.65;
+}
+
+/* 工具步骤时间线：一行一条，弱化但能看清刚才 agent 做了什么 */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+.step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--color-text-faint);
+}
+
+.step--ok .step-dot {
+  background: var(--color-success);
+}
+
+.step--miss .step-dot {
+  background: var(--color-warning);
+}
+
+.step--error .step-dot {
+  background: var(--color-danger);
+}
+
+.step-label {
+  color: var(--color-text-muted);
+}
+
+.step-outcome {
+  color: var(--color-text-faint);
+}
+
+.step-ms {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-faint);
 }
 
 .sentence {
