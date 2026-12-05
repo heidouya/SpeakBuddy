@@ -1,6 +1,6 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `4c49c78`
+> 最后更新：2026-12-05，对应提交 `6ed987a`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
 > 落后太多时 `npm run check:docs` 会提示。
 
@@ -99,7 +99,8 @@
 - 真库实测（Supabase）：直接塞 16 条历史，早期 4 条带「名字 Lin、爱好 pottery」事实；追问名字与爱好能从摘要答出，摘要落库为 3 条英文事实要点；再跟一句闲聊未触发重算（基准标记仍为空、旧摘要保留），回复仍带着 pottery 上下文。单测覆盖选窗、批次触发、基准判定、builder 有/无摘要形态、摘要失败回退旧摘要（`compaction.spec.ts` / `chat.prompt.spec.ts` / `chat.service.spec.ts` / `session.store.spec.ts`）
 - 复习编排链：生词本词条带掌握度（new / reviewing / mastered、复习次数、最近复习时间），新增 `mark_reviewed` 工具按 `known / unsure / unknown` 回写；复习是「取词 → 带练 → 回写」的短链，工具轮默认提到 3 轮，离线断言钉住跨两轮串联。详见下面「复习编排链（已完成）」一节
 - 复习链显式状态机（`chat/review-plan.ts`，纯函数）：复习意图进入 `fetch → drill → record → done`，按阶段收紧可执行工具——取词阶段不能先回写，回写阶段不再开放取词；空本 / 取词失败直接收尾不硬走，查词不改变阶段。非复习对话停在 `idle`，工具不被收紧。阶段随 `tool` 事件下发，前端时间线按「取词 / 带练 / 回写」打标签；意图识别是各语种粗关键词匹配
-- 情景角色扮演：会话运行时挂一张内置情景卡（不落库，重启复位自由对话），`POST /api/chat/scenario` 开启 / 切换 / 回到自由对话；有情景时系统提示追加对手角色、跨轮维持情景、朝目标推进、不跳出角色描述情景等规则，语言与纠错规则仍生效。`POST /api/chat/wrapup` 读历史生成 3 句以内小结（练了什么、1–2 个薄弱点、一条下一步建议），只读历史、不写回会话上下文。前端页头情景下拉、头像区情景徽标、控制栏「练习小结」按钮；小结气泡独立样式，不重播、不翻译
+- 情景角色扮演：会话挂一张情景卡（内置 5 张或自由文本自定义），随会话落 `sessions.scenario` JSON 列，重启按会话读回；`POST /api/chat/scenario` 开启 / 切换 / 回到自由对话。有情景时系统提示追加对手角色、跨轮维持情景、朝目标推进、不跳出角色描述情景等规则，语言与纠错规则仍生效。`POST /api/chat/wrapup` 读历史生成 3 句以内小结（练了什么、1–2 个薄弱点、一条下一步建议），只读历史、不写回会话上下文。前端页头情景下拉、头像区情景徽标、控制栏「练习小结」按钮；小结气泡独立样式，不重播、不翻译
+- 自定义情景与落库：`startScenario` 支持 `custom` 自由描述，纯函数 `buildCustomScenario` 合成一张自定义卡（描述即背景，角色中性占位），不再调模型拆解；情景卡经 store 写入会话行，内存 / Prisma 两实现对齐，`free: true` 清空。真库冒烟：自定义卡写入 `scenario` 列、报告接口读回标题、`free` 清空后读回 null，测试会话已清理
 - 通用编排 planner（`chat/planner.ts`，纯函数）：把复习状态机抽成「计划步骤」模型——`free` 不收紧工具，`review` 走「取词 → 带练 → 回写」骨架，按步骤放行合法工具、失败提前收尾；对外仍沿用 `idle/fetch/drill/record/done` 阶段线格式，前端时间线标签不变。计划目前是按意图识别的静态骨架，不是模型当场生成的步骤清单
 - 外部 HTTP 工具示例 `lookup_online`：插件口挂一个走公开词典 API 的真实网络工具，6 秒超时、404 按 miss 回填、上游 5xx / 超时抛错由 `ToolsService` 兜成 error observation，对话不中断；上游地址可用 `DICTIONARY_BASE_URL` 覆盖。离线单测打桩 `fetch` 不触网；本机直连公开词典 API 超时，真实联网链路未在本机冒烟
 - 工具轨迹随助手消息落库：`messages.toolCalls` JSON 存本轮步骤（序号、工具名、结局、耗时、计划阶段、安全短参数），内存 / Prisma 两实现读回一致；真库冒烟查词一条，读回的助手消息 `toolCalls` 完整，用户消息为空。历史回放接口与前端刷新后恢复留到复盘报告单元
@@ -112,7 +113,7 @@
 - 大模型：访客自带（五家白名单）；站点 `.env` 配了 Key 则作为兜底，访客不填也能用
 - 工具：`lookup_word` 查词（本地词表 30 条，英日韩法德）、`save_vocab` 存生词、`list_vocab` 复习时取回生词（可传 `topic` 按语义挑）、`mark_reviewed` 按认得/不熟/想不起回写掌握度、`practice_scenario` 取一张内置情景角色扮演卡片、`lookup_online` 在线词典查英语词条（走外部 HTTP）；只有流式对话带工具
 - 工具注册表走插件口：工具统一实现 `AgentTool`，模块用工厂把实例汇成 `AGENT_TOOLS` 数组注入 `ToolsService`；新增工具只动工具类 + 模块登记，注册表、参数解析、错误兜底、指标记账都不改
-- 情景角色扮演：页头可从 5 张内置情景卡切换（或回到自由对话），Buddy 按对手角色跨轮陪练；控制栏可随时生成一段练习小结。情景卡与小结都不持久化，后端重启即复位
+- 情景角色扮演：页头可从 5 张内置情景卡切换，或输入自由文本自定义情景（或回到自由对话），Buddy 按对手角色跨轮陪练；控制栏可随时生成一段练习小结。情景卡随会话落库、重启读回；小结仍不持久化，刷新即丢
 - 生词本：按会话归属，会话 id 存在浏览器 localStorage，刷新后仍能找回；配了 `DATABASE_URL` 落 Postgres（Prisma 7），没配就是内存存储、重启即丢。页面右侧抽屉可直接看列表
 - 会话历史与材料：配了 `DATABASE_URL` 落 Postgres，后端重启后同 `sessionId` 能接着上文练、材料仍在；没配库走进程内存，重启即丢
 - 语义检索：配了 `EMBEDDING_*` 就按话题挑词（pgvector / 内存余弦），没配就按时间倒序，行为完全一致只是挑法不同
@@ -172,7 +173,7 @@
 - 工具评测只跑过 DeepSeek；各家 function calling 的触发倾向差别不小，换厂商要重跑
 - `list_vocab` 之后模型偶尔用祈使句收尾（`try making a sentence with…`）而不追问，属于「恰好一个追问」这条契约的真失守，暂未修提示词
 - 本地词表只有 30 条，日语 6 条覆盖极窄：评测里「注文」查不到，走的是 `miss` + 模型自答，所以口语料里「查词」和「模型本来就会」混在一起，分数没法区分
-- 情景卡是运行时内存态：不落库，后端重启或换会话就回到自由对话；情景匹配靠关键词，没命中退回日常闲聊；小结只读历史、不写回上下文，刷新页面即丢；只能选预置 5 张卡，不能自定义情景设定
+- 情景卡已随会话落库，但前端刷新后还没有「拉取当前情景并回显徽标」的入口，重启后界面上暂不显示上次选过的情景；内置卡匹配靠关键词，没命中退回日常闲聊；自定义卡的角色与目标是中性占位，没有按描述精细拆解；小结只读历史、不写回上下文，刷新页面即丢；情景目标是否达成的进度自检尚未做
 - `lookup_online` 依赖外部词典 API 可达：本机直连公开词典超时，真实联网链路没在本机冒烟；上游不可达时工具走 error observation 兜底，对话仍能继续。它返回英文释义与音标，不是中文释义；换词典源要保证响应结构一致（条目数组、`meanings[].definitions[0].definition`）
 - 工具轨迹虽已落库：复盘报告接口能按会话汇总已落库的轨迹，但前端刷新后还没有「拉历史并重放旧轮次时间线」的入口，页面上暂时看不到旧轮次的过程时间线；报告也只给聚合快照，不提供单步回放
 - 复盘报告不含当次小结原文与掌握度变化：小结仍是独立模型生成、不写回会话上下文，刷新即丢；报告只列当前最不熟的存词，不展示复习次数 / 档位的前后变化曲线
@@ -221,12 +222,12 @@ pgvector 单元遗留的欠账已结掉一半：真库已联调（Supabase，迁
 
 ## 情景角色扮演工作流（已完成）
 
-- 情景卡运行时状态：`ChatSession` 挂 `scenario: SessionScenario | null`，`SessionService` 用一张进程内 Map 按会话 id 记情景；`setScenario(id, null)` 回到自由对话。情景卡不进 `sessions` 表，重启 / 换会话即复位为自由对话（内存 / Prisma 两个 store 都兜底 `null`）
-- 后端接口：`POST /api/chat/scenario`（可选 `sessionId` / `topic` / `free`，`free: true` 清空情景），按关键词匹配内置 5 张卡（点咖啡 / 问路 / 面试 / 买衣服 / 日常闲聊），落空退回日常闲聊；`POST /api/chat/wrapup`（可选 `sessionId` / `language`），用温度 0.2、maxTokens 220 的短 `chat()` 出小结，不带工具
+- 情景卡持久化：`ChatSession` 挂 `scenario: SessionScenario | null`，经 `SessionStore.setScenario` 写入会话行；`sessions.scenario` 为 JSONB 列（迁移 `20261205150000_session_scenario`），内存 / Prisma 两实现对齐，`setScenario(id, null)` 清空。`SessionService` 不再用进程内 Map 另存情景
+- 后端接口：`POST /api/chat/scenario`（可选 `sessionId` / `topic` / `custom` / `free`，`free: true` 清空情景）；`custom` 非空时由 `buildCustomScenario` 合成自定义卡，否则按关键词匹配内置 5 张卡（点咖啡 / 问路 / 面试 / 买衣服 / 日常闲聊），落空退回日常闲聊；`POST /api/chat/wrapup`（可选 `sessionId` / `language`），用温度 0.2、maxTokens 220 的短 `chat()` 出小结，不带工具
 - 提示词：`buildSystemPrompt` 在有情景时追加角色扮演段落——Buddy 演对手角色、跨轮维持情景、朝情景目标推进、不跳出角色去复述情景设定；练习语种、纠错、人称等既有规则仍然生效。`buildChatMessages` 两条对话路径（非流式 / 流式）都把当前情景传进去
-- 前端：`types/scenario.ts` 卡类型 + `services/scenario.service.ts` 两个调用；`App.vue` 状态 `activeScenario` / 菜单开关 / 小结加载态，选择后写徽标，小结作为一条 `wrapup: true` 的助手消息入历史；`ChatHistory` 对小结气泡单独配色，隐藏重播与译文按钮
-- 验收：后端编译 + 279 条单测全绿；前端 typecheck + 构建通过。真实冒烟：`/api/chat/scenario` 带 `interview job` 返回面试卡，`free: true` 清空；`/api/chat/wrapup` 在空历史上返回一段英文小结（练了什么 / 薄弱点 / 下一步建议）。冒烟空会话已用 `.local` 脚本清理
-- 遗留：情景是进程内存态，不落库、不跨重启；情景匹配靠关键词，覆盖窄；小结由模型生成，不纠错、不写回上下文，刷新页面即丢；前端选择器只能在预置 5 张卡间切换，不能自定义情景描述
+- 前端：`types/scenario.ts` 卡类型 + `services/scenario.service.ts` 两个调用；`App.vue` 状态 `activeScenario` / 菜单开关 / 自定义输入框 / 小结加载态，选择后写徽标，小结作为一条 `wrapup: true` 的助手消息入历史；`ChatHistory` 对小结气泡单独配色，隐藏重播与译文按钮
+- 验收：后端编译 + 291 条单测全绿；前端 typecheck + 构建通过。真库冒烟：`custom` 描述合成自定义卡并写入 `scenario` 列，报告接口读回标题，`free: true` 清空后读回 null；`/api/chat/wrapup` 在空历史上返回一段英文小结。冒烟会话已用 `.local` 脚本清理
+- 遗留：前端刷新后没有拉取当前情景回显的入口；情景匹配靠关键词，覆盖窄；自定义卡角色 / 目标为中性占位；小结由模型生成，不纠错、不写回上下文，刷新页面即丢；情景目标进度自检未做
 
 ## 其他候选（配套加分，排在主线之后）
 
