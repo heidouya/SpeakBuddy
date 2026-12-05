@@ -1,6 +1,6 @@
 # 项目状态
 
-> 最后更新：2026-12-05，对应提交 `b87f103`
+> 最后更新：2026-12-05，对应提交 `2467b2e`
 > 这份文件只描述「现在是什么状态」，历史细节看 `git log`，取舍理由看 `docs/decisions.md`。
 > 落后太多时 `npm run check:docs` 会提示。
 
@@ -104,7 +104,8 @@
 
 - 语种：English / 日本語 / 한국어 / Français / Deutsch
 - 大模型：访客自带（五家白名单）；站点 `.env` 配了 Key 则作为兜底，访客不填也能用
-- 工具：`lookup_word` 查词（本地词表 30 条，英日韩法德）、`save_vocab` 存生词、`list_vocab` 复习时取回生词（可传 `topic` 按语义挑）、`mark_reviewed` 按认得/不熟/想不起回写掌握度；只有流式对话带工具
+- 工具：`lookup_word` 查词（本地词表 30 条，英日韩法德）、`save_vocab` 存生词、`list_vocab` 复习时取回生词（可传 `topic` 按语义挑）、`mark_reviewed` 按认得/不熟/想不起回写掌握度、`practice_scenario` 取一张内置情景角色扮演卡片；只有流式对话带工具
+- 工具注册表走插件口：工具统一实现 `AgentTool`，模块用工厂把实例汇成 `AGENT_TOOLS` 数组注入 `ToolsService`；新增工具只动工具类 + 模块登记，注册表、参数解析、错误兜底、指标记账都不改
 - 生词本：按会话归属，会话 id 存在浏览器 localStorage，刷新后仍能找回；配了 `DATABASE_URL` 落 Postgres（Prisma 7），没配就是内存存储、重启即丢。页面右侧抽屉可直接看列表
 - 会话历史与材料：配了 `DATABASE_URL` 落 Postgres，后端重启后同 `sessionId` 能接着上文练、材料仍在；没配库走进程内存，重启即丢
 - 语义检索：配了 `EMBEDDING_*` 就按话题挑词（pgvector / 内存余弦），没配就按时间倒序，行为完全一致只是挑法不同
