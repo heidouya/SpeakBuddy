@@ -190,18 +190,27 @@ ${clipped}
 export function buildSystemPrompt(
   material: string | null,
   language: LanguageCode = 'en',
-  options: { tools?: boolean; scenario?: SessionScenario | null } = {},
+  options: {
+    tools?: boolean;
+    scenario?: SessionScenario | null;
+    /** 学习者近期不熟的存词；相关时轻提一句，不整本念 */
+    weakWords?: string[];
+  } = {},
 ): string {
   const base = buildPrompt(resolveProfile(language), options.tools === true);
   const scenario = options.scenario
     ? `\n\nRole-play now: you play the ${options.scenario.buddyRole} in this scenario — ${options.scenario.situation}. Stay in character across turns and keep moving toward the goal: ${options.scenario.goal}. The learner plays ${options.scenario.learnerRole}. Do not break character to describe the scenario; the language and correction rules above still apply.`
     : '';
+  const weakSpots =
+    options.weakWords?.length
+      ? `\n\nThe learner still feels unsure about these saved words: ${options.weakWords.join(', ')}. When it fits the topic, gently invite them to reuse one; do not drill the whole list or turn this into a vocabulary quiz.`
+      : '';
 
   if (!material) {
-    return `${base}${scenario}`;
+    return `${base}${scenario}${weakSpots}`;
   }
 
-  return `${base}${scenario}
+  return `${base}${scenario}${weakSpots}
 
 ${buildMaterialSection(material, language)}`;
 }
@@ -218,12 +227,14 @@ export function buildChatMessages(options: {
   tools?: boolean;
   /** 当前角色扮演情景；自由对话为 null */
   scenario?: SessionScenario | null;
+  /** 学习者近期不熟的存词，作为轻提醒带进提示词 */
+  weakWords?: string[];
 }): LlmMessage[] {
-  const { material, language = 'en', history, userText, summary, tools, scenario } = options;
+  const { material, language = 'en', history, userText, summary, tools, scenario, weakWords } = options;
   const recent = history.slice(-CONTEXT_TURNS);
 
   const messages: LlmMessage[] = [
-    { role: 'system', content: buildSystemPrompt(material, language, { tools, scenario }) },
+    { role: 'system', content: buildSystemPrompt(material, language, { tools, scenario, weakWords }) },
   ];
 
   if (summary?.trim()) {

@@ -10,8 +10,9 @@ function makeService(llm: Partial<LlmProvider>): {
 } {
   const sessions = new SessionService(new MemorySessionStore());
   const tools = { getDefinitions: () => [] } as never;
+  const vocab = { list: async () => [] } as never;
   const config = { get: () => '2' } as never;
-  const service = new ChatService(sessions, llm as LlmProvider, tools, config);
+  const service = new ChatService(sessions, llm as LlmProvider, tools, vocab, config);
   return { service, sessions };
 }
 

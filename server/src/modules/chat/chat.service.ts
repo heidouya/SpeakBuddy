@@ -25,6 +25,9 @@ import { buildSummaryMessages, capSummary, shouldCompact, splitRecent } from './
 import type { SendMessageDto } from './dto/send-message.dto.js';
 import type { TranslateDto } from './dto/translate.dto.js';
 import { buildTranslateMessages } from './translate.prompt.js';
+import { VOCAB_STORE } from '../vocab/vocab.tokens.js';
+import type { VocabStore } from '../vocab/vocab.types.js';
+import { pickWeakWords } from '../vocab/weak-spots.js';
 
 export interface SendMessageResult {
   sessionId: string;
@@ -68,6 +71,7 @@ export class ChatService {
     private readonly sessions: SessionService,
     @Inject(LLM_PROVIDER) private readonly llm: LlmProvider,
     private readonly tools: ToolsService,
+    @Inject(VOCAB_STORE) private readonly vocab: VocabStore,
     config: ConfigService,
   ) {
     const rounds = Number(config.get<string>('AGENT_MAX_TOOL_ROUNDS') ?? 3);
@@ -116,6 +120,20 @@ export class ChatService {
     return { summary, recent };
   }
 
+  /**
+   * 挑出本会话最不熟的几条存词，作为提示词里的轻提醒；
+   * 生词本读失败不挡正常对话，退回空清单。
+   */
+  private async weakWords(sessionId: string): Promise<string[]> {
+    try {
+      const records = await this.vocab.list(sessionId, 20);
+      return pickWeakWords(records, 3).map((record) => record.word);
+    } catch (error) {
+      this.logger.warn(`读取不熟词条失败，本轮不带弱点提醒（${error instanceof Error ? error.message : String(error)}）`);
+      return [];
+    }
+  }
+
   async sendMessage(
     dto: SendMessageDto,
     credentials?: LlmCredentials,
@@ -126,6 +144,7 @@ export class ChatService {
       dto.language ?? 'en',
       credentials,
     );
+    const weakWords = await this.weakWords(session.id);
 
     const messages = buildChatMessages({
       material: session.material.text,
@@ -134,6 +153,7 @@ export class ChatService {
       summary,
       userText: dto.text,
       scenario: this.sessions.getScenario(session.id),
+      weakWords,
     });
 
     // 先请求模型，成功后再写入历史：调用失败不会污染上下文
@@ -163,6 +183,7 @@ export class ChatService {
     const language = dto.language ?? 'en';
     const tools = this.tools.getDefinitions();
     const { summary, recent } = await this.prepareContext(session, language, credentials);
+    const weakWords = await this.weakWords(session.id);
 
     const messages = buildChatMessages({
       material: session.material.text,
@@ -172,6 +193,7 @@ export class ChatService {
       userText: dto.text,
       tools: tools.length > 0,
       scenario: this.sessions.getScenario(session.id),
+      weakWords,
     });
 
     yield { type: 'session', sessionId: session.id };
