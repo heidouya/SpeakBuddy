@@ -229,6 +229,7 @@ describe('工具判分器', () => {
   const chatCase = TOOL_CASES.find((item) => item.id === 'chat-greeting')!;
   const lookupCase = TOOL_CASES.find((item) => item.id === 'lookup-plain')!;
   const saveCase = TOOL_CASES.find((item) => item.id === 'save-with-sentence')!;
+  const markCase = TOOL_CASES.find((item) => item.id === 'review-mark-known')!;
 
   function verdicts(input: Parameters<typeof judgeToolRun>[0]): Record<string, boolean> {
     return Object.fromEntries(judgeToolRun(input).map((check) => [check.id, check.passed]));
@@ -321,5 +322,41 @@ describe('工具判分器', () => {
     });
 
     expect(result.toolOutcome).toBe(false);
+  });
+
+  it('mark_reviewed 参数齐全、result 合法：全过', () => {
+    const result = verdicts({
+      case: markCase,
+      calls: [{ name: 'mark_reviewed', arguments: JSON.stringify({ word: 'borrow', result: 'known' }), outcome: 'ok' }],
+      reply: 'Nice work with borrow. What would you like to practise next?',
+    });
+
+    expect(Object.values(result).every(Boolean)).toBe(true);
+  });
+
+  it('mark_reviewed result 取值不在枚举里：参数判失败', () => {
+    const result = verdicts({
+      case: markCase,
+      calls: [
+        {
+          name: 'mark_reviewed',
+          arguments: JSON.stringify({ word: 'borrow', result: 'perfect' }),
+          outcome: 'ok',
+        },
+      ],
+      reply: '…',
+    });
+
+    expect(result.toolArgs).toBe(false);
+  });
+
+  it('mark_reviewed 缺 result：参数判失败', () => {
+    const result = verdicts({
+      case: markCase,
+      calls: [{ name: 'mark_reviewed', arguments: JSON.stringify({ word: 'borrow' }), outcome: 'ok' }],
+      reply: '…',
+    });
+
+    expect(result.toolArgs).toBe(false);
   });
 });

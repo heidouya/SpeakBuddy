@@ -29,6 +29,7 @@ import { MetricsService } from '../src/modules/metrics/metrics.service.js';
 import { ListVocabTool } from '../src/modules/tools/list-vocab.tool.js';
 import { LookupWordTool } from '../src/modules/tools/lookup-word.tool.js';
 import { SaveVocabTool } from '../src/modules/tools/save-vocab.tool.js';
+import { MarkReviewedTool } from '../src/modules/tools/mark-reviewed.tool.js';
 import { ToolsService } from '../src/modules/tools/tools.service.js';
 import { EmbeddingService } from '../src/modules/vocab/embedding.service.js';
 import { MemoryVocabStore } from '../src/modules/vocab/memory-vocab.store.js';
@@ -114,7 +115,7 @@ async function runOne(
   for await (const event of runAgentLoop({
     messages,
     tools: tools.getDefinitions(),
-    maxRounds: 2,
+    maxRounds: 3,
     // 兜底文案不影响判分，但必须存在，否则空回复会以异常形式出现
     fallbackText: 'Sorry, could you say that again?',
     callModel: (turnMessages, turnTools) =>
@@ -307,6 +308,7 @@ describe('工具选择评测', () => {
         new LookupWordTool(),
         new SaveVocabTool(store, embedder),
         new ListVocabTool(store, embedder),
+        new MarkReviewedTool(store),
         metrics,
       );
 

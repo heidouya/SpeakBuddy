@@ -56,10 +56,14 @@ const REQUIRED_ARGS: Record<ToolName, string[]> = {
   lookup_word: ['word'],
   save_vocab: ['word', 'sentence'],
   list_vocab: [],
+  mark_reviewed: ['word', 'result'],
 };
 
+/** mark_reviewed 认可的反馈取值；别的字符串等于参数跑偏 */
+const REVIEW_RESULTS = ['known', 'unsure', 'unknown'] as const;
+
 /** 工具名、observation 的键名：出现在回复里就说明模型把内部细节说漏了 */
-const LEAK_TOKENS = ['lookup_word', 'save_vocab', 'list_vocab', 'observation', 'tool_calls'];
+const LEAK_TOKENS = ['lookup_word', 'save_vocab', 'list_vocab', 'mark_reviewed', 'observation', 'tool_calls'];
 const LEAK_PATTERN = /"(saved|found|count|entries|storedIn|note)"\s*:/;
 
 export function judgeToolRun(input: ToolJudgeInput): ToolCheckResult[] {
@@ -121,6 +125,13 @@ function judgeArgs({ case: item, calls }: ToolJudgeInput): ToolCheckResult {
     });
     if (missing.length > 0) {
       return { id: 'toolArgs', passed: false, detail: `缺 ${missing.join('、')}` };
+    }
+
+    if (item.want === 'mark_reviewed') {
+      const result = typeof args.result === 'string' ? args.result.trim() : '';
+      if (!REVIEW_RESULTS.includes(result as (typeof REVIEW_RESULTS)[number])) {
+        return { id: 'toolArgs', passed: false, detail: `result 取值非法：${result}` };
+      }
     }
 
     for (const rule of item.argRules ?? []) {

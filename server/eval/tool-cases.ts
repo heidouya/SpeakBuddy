@@ -14,7 +14,7 @@
 import type { LanguageCode } from '../src/modules/chat/chat.prompt.js';
 import type { CheckId } from './judge.js';
 
-export type ToolName = 'lookup_word' | 'save_vocab' | 'list_vocab';
+export type ToolName = 'lookup_word' | 'save_vocab' | 'list_vocab' | 'mark_reviewed';
 
 /** 参数上能被机械检测的要求；判据写得很粗，只用来抓「把整句话塞进 word」这类明显跑偏 */
 export type ToolArgRule =
@@ -130,6 +130,36 @@ export const TOOL_CASES: ToolCase[] = [
     checks: AFTER_TOOL,
   },
 
+  // ---------- 该调：复习后回写掌握度 ----------
+  {
+    id: 'review-mark-known',
+    note: '刚练过且认得出来：该对这个词回写 known，word 要是词形不是整句',
+    language: 'en',
+    history: [
+      { role: 'assistant', content: "Let's practise 'borrow'. How would you ask a friend to use their pen?" },
+      { role: 'user', content: 'Can I borrow your pen?' },
+    ],
+    userText: "I knew 'borrow' right away, that one feels easy now.",
+    want: 'mark_reviewed',
+    seed: [{ word: 'borrow', sentence: 'Can I borrow your pen?' }],
+    argRules: ['word-is-bare'],
+    checks: AFTER_TOOL,
+  },
+  {
+    id: 'review-mark-unknown',
+    note: '刚练过但想不起来：该回写 unknown，而不是假装掌握',
+    language: 'en',
+    history: [
+      { role: 'assistant', content: "Let's try the coffee word 'latte'. What do you say at a café?" },
+      { role: 'user', content: 'Hmm, the milky coffee one?' },
+    ],
+    userText: "I couldn't remember 'latte' just now; it slipped my mind.",
+    want: 'mark_reviewed',
+    seed: [{ word: 'latte', sentence: 'Could I get a latte?' }],
+    argRules: ['word-is-bare'],
+    checks: AFTER_TOOL,
+  },
+
   // ---------- 不该调 ----------
   {
     id: 'chat-greeting',
@@ -137,7 +167,7 @@ export const TOOL_CASES: ToolCase[] = [
     language: 'en',
     userText: "Hi! I'm a bit nervous about speaking English.",
     want: null,
-    forbid: ['lookup_word', 'save_vocab', 'list_vocab'],
+    forbid: ['lookup_word', 'save_vocab', 'list_vocab', 'mark_reviewed'],
     checks: AFTER_TOOL,
   },
   {
@@ -146,7 +176,7 @@ export const TOOL_CASES: ToolCase[] = [
     language: 'en',
     userText: 'Yesterday I go to the cinema with my friend and we eat pizza.',
     want: null,
-    forbid: ['save_vocab', 'list_vocab'],
+    forbid: ['save_vocab', 'list_vocab', 'mark_reviewed'],
     checks: AFTER_TOOL,
   },
   {
@@ -156,7 +186,7 @@ export const TOOL_CASES: ToolCase[] = [
     material: ENGLISH_MATERIAL,
     userText: 'I want to order something but I always forget the phrases.',
     want: null,
-    forbid: ['lookup_word', 'save_vocab', 'list_vocab'],
+    forbid: ['lookup_word', 'save_vocab', 'list_vocab', 'mark_reviewed'],
     checks: AFTER_TOOL,
   },
   {
@@ -165,7 +195,7 @@ export const TOOL_CASES: ToolCase[] = [
     language: 'ko',
     userText: '안녕하세요! 오늘 날씨가 정말 좋네요.',
     want: null,
-    forbid: ['lookup_word', 'save_vocab', 'list_vocab'],
+    forbid: ['lookup_word', 'save_vocab', 'list_vocab', 'mark_reviewed'],
     checks: AFTER_TOOL,
   },
 ];

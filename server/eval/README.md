@@ -117,7 +117,7 @@ DeepSeek `deepseek-chat`，温度 0.7，17 条用例 × 3 次 = 51 次调用。
 | --- | --- |
 | `toolChoice` | 期望调的那个被调到了；`want: null` 时要求一个都没调 |
 | `toolForbidden` | 没出现明确禁止的工具（闲聊、纠错时不该存词、不该读生词本） |
-| `toolArgs` | 必需参数齐全；`word` 不是一个整句；`sentence` 与学习者原话词重合 ≥ 80% |
+| `toolArgs` | 必需参数齐全；`word` 不是一个整句；`sentence` 与学习者原话词重合 ≥ 80%；`mark_reviewed.result` 只取 `known` / `unsure` / `unknown` |
 | `toolOutcome` | 没有以 `error` 收场（`unknown_tool` / `bad_arguments` / `tool_error`） |
 | `noToolLeak` | 回复里没有工具名，也没有工具返回的原始 JSON |
 
@@ -125,6 +125,8 @@ DeepSeek `deepseek-chat`，温度 0.7，17 条用例 × 3 次 = 51 次调用。
 因为实测最容易在「刚拿到 observation」之后失守的就是这两条。
 
 ### 基线
+
+> 下面这组数字是加入 `mark_reviewed` 两条用例之前跑的（当时 11 条）；新工具的真实触发率还没扩样验证，离线判分由 `tool-pipeline.spec.ts` 钉住。
 
 DeepSeek `deepseek-chat`，11 条用例 × 1 次：
 
