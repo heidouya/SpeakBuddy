@@ -2,8 +2,10 @@ import { Body, Controller, Headers, HttpException, Post, Res } from '@nestjs/com
 import type { Response } from 'express';
 import { RateLimit } from '../rate-limit/rate-limit.decorator.js';
 import { ChatService, type SendMessageResult } from './chat.service.js';
+import { ScenarioDto } from './dto/scenario.dto.js';
 import { SendMessageDto } from './dto/send-message.dto.js';
 import { TranslateDto } from './dto/translate.dto.js';
+import { WrapupDto } from './dto/wrapup.dto.js';
 import {
   LLM_KEY_HEADER,
   LLM_PROVIDER_HEADER,
@@ -120,5 +122,23 @@ export class ChatController {
     @Headers(LLM_PROVIDER_HEADER) rawProvider?: string,
   ): Promise<{ translation: string }> {
     return this.chatService.translateReply(dto, readLlmCredentials(rawKey, rawProvider));
+  }
+
+  /** 开启或切换角色扮演情景；返回当前情景卡 */
+  @Post('scenario')
+  @RateLimit()
+  scenario(@Body() dto: ScenarioDto): Promise<{ scenario: unknown }> {
+    return this.chatService.startScenario(dto);
+  }
+
+  /** 给本轮练习出一段简短小结；不写回会话历史 */
+  @Post('wrapup')
+  @RateLimit()
+  wrapup(
+    @Body() dto: WrapupDto,
+    @Headers(LLM_KEY_HEADER) rawKey?: string,
+    @Headers(LLM_PROVIDER_HEADER) rawProvider?: string,
+  ): Promise<{ summary: string }> {
+    return this.chatService.wrapup(dto, readLlmCredentials(rawKey, rawProvider));
   }
 }

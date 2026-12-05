@@ -4,6 +4,7 @@ import {
   type DetectedLanguage,
 } from '../../common/language-detect.js';
 import type { LlmMessage } from '../llm/llm.types.js';
+import type { SessionScenario } from '../session/session.types.js';
 
 /** 材料太长会挤占上下文并推高费用，最小版先截断 */
 const MATERIAL_MAX_CHARS = 4000;
@@ -189,15 +190,18 @@ ${clipped}
 export function buildSystemPrompt(
   material: string | null,
   language: LanguageCode = 'en',
-  options: { tools?: boolean } = {},
+  options: { tools?: boolean; scenario?: SessionScenario | null } = {},
 ): string {
   const base = buildPrompt(resolveProfile(language), options.tools === true);
+  const scenario = options.scenario
+    ? `\n\nRole-play now: you play the ${options.scenario.buddyRole} in this scenario — ${options.scenario.situation}. Stay in character across turns and keep moving toward the goal: ${options.scenario.goal}. The learner plays ${options.scenario.learnerRole}. Do not break character to describe the scenario; the language and correction rules above still apply.`
+    : '';
 
   if (!material) {
-    return base;
+    return `${base}${scenario}`;
   }
 
-  return `${base}
+  return `${base}${scenario}
 
 ${buildMaterialSection(material, language)}`;
 }
@@ -212,12 +216,14 @@ export function buildChatMessages(options: {
   summary?: string | null;
   /** 这一轮允许调工具时，提示词里要讲清「先查再答」 */
   tools?: boolean;
+  /** 当前角色扮演情景；自由对话为 null */
+  scenario?: SessionScenario | null;
 }): LlmMessage[] {
-  const { material, language = 'en', history, userText, summary, tools } = options;
+  const { material, language = 'en', history, userText, summary, tools, scenario } = options;
   const recent = history.slice(-CONTEXT_TURNS);
 
   const messages: LlmMessage[] = [
-    { role: 'system', content: buildSystemPrompt(material, language, { tools }) },
+    { role: 'system', content: buildSystemPrompt(material, language, { tools, scenario }) },
   ];
 
   if (summary?.trim()) {

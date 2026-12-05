@@ -34,6 +34,7 @@ export class MemorySessionStore implements SessionStore {
       material: { ...EMPTY_MATERIAL },
       summary: null,
       summaryUpTo: null,
+      scenario: null,
       turns: [],
     };
     this.sessions.set(resolved, session);

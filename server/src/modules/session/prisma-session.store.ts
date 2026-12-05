@@ -166,6 +166,7 @@ export class PrismaSessionStore implements SessionStore {
         material: { ...EMPTY_MATERIAL },
         summary: null,
         summaryUpTo: null,
+        scenario: null,
         turns: [],
       };
     }
@@ -188,6 +189,7 @@ export class PrismaSessionStore implements SessionStore {
       material: toMaterial(row),
       summary: row.summary,
       summaryUpTo: row.summaryUpTo,
+      scenario: null,
       turns,
     };
   }

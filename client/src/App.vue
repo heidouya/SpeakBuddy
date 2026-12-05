@@ -17,6 +17,7 @@ import { streamMessage } from '@/services/chat.service'
 import { clearMaterial, uploadMaterial } from '@/services/file.service'
 import { ApiError } from '@/services/http'
 import { readSessionId, saveSessionId } from '@/services/session.store'
+import { startScenario, requestWrapup } from '@/services/scenario.service'
 import { translateReply } from '@/services/translate.service'
 import { ttsProvider, type TtsHandlers, type TtsStream } from '@/services/tts.service'
 import { AVATAR_STATUS_TEXT, type AvatarStatus } from '@/types/avatar'
@@ -24,6 +25,7 @@ import { createMessage, type ChatMessage } from '@/types/chat'
 import { DEFAULT_LANGUAGE, findLanguage, type LanguageCode } from '@/types/language'
 import type { LlmKeySettings } from '@/types/llm'
 import type { MaterialState } from '@/types/material'
+import type { ScenarioCard } from '@/types/scenario'
 
 const messages = ref<ChatMessage[]>([])
 /** 实时识别中、尚未定稿的文本 */
@@ -96,6 +98,13 @@ const llmButtonLabel = computed(() => {
 const material = ref<MaterialState | null>(null)
 const materialLoading = ref(false)
 const materialError = ref('')
+
+/** 当前进行中的角色扮演情景；null 为自由对话 */
+const activeScenario = ref<ScenarioCard | null>(null)
+/** 情景选择弹层是否展开 */
+const scenarioMenuOpen = ref(false)
+/** 小结请求中 */
+const wrapupLoading = ref(false)
 
 const LANGUAGE_STORAGE_KEY = 'speakbuddy:language'
 
@@ -463,6 +472,45 @@ async function requestTranslation(message: ChatMessage): Promise<void> {
   }
 }
 
+/** 情景选择列表：topic 发给后端做关键词匹配，label 是界面文案；free 回到自由对话 */
+const scenarioOptions = [
+  { topic: '', label: '自由对话', free: true },
+  { topic: 'coffee cafe', label: '点咖啡', free: false },
+  { topic: 'directions', label: '问路', free: false },
+  { topic: 'interview job', label: '面试', free: false },
+  { topic: 'shopping clothes', label: '买衣服', free: false },
+  { topic: 'small talk weekend', label: '日常闲聊', free: false },
+]
+
+/** 选择一个情景：后端把情景卡挂到当前会话，后续回复按对手角色推进 */
+async function chooseScenario(topic: string, free = false): Promise<void> {
+  scenarioMenuOpen.value = false
+  try {
+    const result = await startScenario({ topic, free })
+    activeScenario.value = result.scenario
+  } catch (error) {
+    chatError.value = describeError(error, '情景开启失败，请稍后再试')
+  }
+}
+
+/** 生成一段本轮练习小结，作为单独一条消息挂在历史末尾；不写回会话上下文 */
+async function handleWrapup(): Promise<void> {
+  if (wrapupLoading.value) {
+    return
+  }
+  wrapupLoading.value = true
+  try {
+    const result = await requestWrapup(language.value)
+    const message = createMessage('assistant', result.summary, language.value)
+    message.wrapup = true
+    messages.value.push(message)
+  } catch (error) {
+    chatError.value = describeError(error, '小结生成失败，请稍后再试')
+  } finally {
+    wrapupLoading.value = false
+  }
+}
+
 function toggleAutoSpeak(): void {
   autoSpeak.value = !autoSpeak.value
   if (!autoSpeak.value) {
@@ -621,6 +669,38 @@ async function handleClearMaterial(): Promise<void> {
             <path d="M16 9.5l5 5M21 9.5l-5 5" />
           </svg>
         </button>
+        <div class="scenario-menu">
+          <button
+            class="scenario-toggle"
+            type="button"
+            title="选择情景角色扮演"
+            aria-label="选择情景角色扮演"
+            :aria-expanded="scenarioMenuOpen"
+            @click="scenarioMenuOpen = !scenarioMenuOpen"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M17 8a5 5 0 1 1-10 0" />
+              <path d="M12 3v5" />
+              <path d="M3 20h18" />
+              <path d="M5 20a7 7 0 0 1 14 0" />
+            </svg>
+          </button>
+          <ul v-if="scenarioMenuOpen" class="scenario-list" role="listbox">
+            <li v-for="card in scenarioOptions" :key="card.topic">
+              <button type="button" class="scenario-option" @click="chooseScenario(card.topic, card.free)">
+                {{ card.label }}
+              </button>
+            </li>
+          </ul>
+        </div>
         <button
           class="vocab-toggle"
           type="button"
@@ -678,6 +758,7 @@ async function handleClearMaterial(): Promise<void> {
             />
             <span>{{ avatarCaption }}</span>
           </p>
+          <p v-if="activeScenario" class="scenario-badge">{{ activeScenario.title }}</p>
           <!-- 掉线时按钮就在哭脸底下，不用让人去右上角找 -->
           <button
             v-if="backendState === 'offline'"
@@ -730,6 +811,14 @@ async function handleClearMaterial(): Promise<void> {
             @end="handleEnd"
             @error="handleEnd"
           />
+          <button
+            class="wrapup-button"
+            type="button"
+            :disabled="wrapupLoading || pending || messages.length === 0"
+            @click="handleWrapup"
+          >
+            {{ wrapupLoading ? '小结中…' : '练习小结' }}
+          </button>
           <!-- 提示位高度固定，换文案时只做淡入淡出，不顶动按钮 -->
           <div class="hint-slot">
             <Transition name="hint" mode="out-in">
@@ -971,6 +1060,98 @@ async function handleClearMaterial(): Promise<void> {
 .sound-toggle svg {
   width: 19px;
   height: 19px;
+}
+
+.scenario-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.scenario-toggle {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.scenario-toggle:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-primary);
+}
+
+.scenario-toggle svg {
+  width: 19px;
+  height: 19px;
+}
+
+.scenario-list {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  z-index: 20;
+  min-width: 128px;
+  padding: 6px;
+  list-style: none;
+  margin: 0;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-popup);
+}
+
+.scenario-option {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: none;
+  border-radius: 6px;
+  font: inherit;
+  text-align: left;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.scenario-option:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-primary);
+}
+
+.scenario-badge {
+  margin-top: 2px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.wrapup-button {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wrapup-button:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.wrapup-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .vocab-toggle {

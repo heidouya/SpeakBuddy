@@ -37,6 +37,8 @@ export interface ChatMessage {
   translating?: boolean
   /** 译文失败信息，重试时清掉 */
   translationError?: string
+  /** 这条是练习小结（wrap-up），渲染成独立区块，不重播不翻译 */
+  wrapup?: boolean
 }
 
 export function createMessage(

@@ -99,9 +99,9 @@ watch(
       v-for="message in messages"
       :key="message.id"
       class="bubble"
-      :class="`bubble--${message.role}`"
+      :class="[`bubble--${message.role}`, { 'bubble--wrapup': message.wrapup }]"
     >
-      <span class="role">{{ message.role === 'user' ? '你' : 'Buddy' }}</span>
+      <span class="role">{{ message.wrapup ? '小结' : message.role === 'user' ? '你' : 'Buddy' }}</span>
       <p v-if="!message.text" class="text text--pending">正在处理…</p>
       <template v-else>
         <!-- 正在朗读的回复按句高亮，读完的句子恢复常色 -->
@@ -141,7 +141,7 @@ watch(
         {{ message.translationError }}
       </p>
 
-      <div v-if="message.role === 'assistant'" class="bubble-actions">
+      <div v-if="message.role === 'assistant' && !message.wrapup" class="bubble-actions">
         <button
           class="replay-btn"
           type="button"
@@ -240,6 +240,11 @@ watch(
   background: var(--color-bubble);
   color: var(--color-text);
   border-bottom-left-radius: 4px;
+}
+
+.bubble--wrapup {
+  background: var(--color-primary-soft);
+  border: 1px solid transparent;
 }
 
 .bubble--interim {

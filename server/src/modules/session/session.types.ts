@@ -27,6 +27,16 @@ export const EMPTY_MATERIAL: SessionMaterial = {
   uploadedAt: null,
 }
 
+/** 挂在会话上的角色扮演情景卡；运行时状态，不落库，重启后复位为自由对话 */
+export interface SessionScenario {
+  id: string
+  title: string
+  situation: string
+  learnerRole: string
+  buddyRole: string
+  goal: string
+}
+
 /** 一次练习会话。配了 DATABASE_URL 落 Postgres，没配走进程内存，两个实现对外行为一致 */
 export interface ChatSession {
   id: string
@@ -37,6 +47,8 @@ export interface ChatSession {
   summary: string | null
   /** 上次摘要已吸收的过时对话条数；用来判断是否又攒够一批新对话值得重算，没有摘要时为 null */
   summaryUpTo: number | null
+  /** 当前进行中的角色扮演情景；自由对话时为 null */
+  scenario: SessionScenario | null
   /** 对话历史，按时间先后排列 */
   turns: ChatTurn[]
 }

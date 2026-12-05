@@ -15,6 +15,11 @@ import {
   type ReviewPlan,
 } from './review-plan.js';
 import { safeToolArgs, type ToolStepArgs } from './trace.js';
+import { matchScenario } from '../tools/scenarios.data.js';
+import { buildWrapupMessages } from './wrapup.prompt.js';
+import type { ScenarioDto } from './dto/scenario.dto.js';
+import type { WrapupDto } from './dto/wrapup.dto.js';
+import type { SessionScenario } from '../session/session.types.js';
 import { buildSummaryMessages, capSummary, shouldCompact, splitRecent } from './compaction.js';
 import type { SendMessageDto } from './dto/send-message.dto.js';
 import type { TranslateDto } from './dto/translate.dto.js';
@@ -127,6 +132,7 @@ export class ChatService {
       history: recent,
       summary,
       userText: dto.text,
+      scenario: this.sessions.getScenario(session.id),
     });
 
     // 先请求模型，成功后再写入历史：调用失败不会污染上下文
@@ -164,6 +170,7 @@ export class ChatService {
       summary,
       userText: dto.text,
       tools: tools.length > 0,
+      scenario: this.sessions.getScenario(session.id),
     });
 
     yield { type: 'session', sessionId: session.id };
@@ -236,6 +243,33 @@ export class ChatService {
     const messages = buildTranslateMessages(dto.text, dto.language);
     const translation = await this.llm.chat(messages, { temperature: 0.2 }, credentials);
     return { translation };
+  }
+
+  /** 开启（或切换）一个角色扮演情景；卡片挂到当前会话，不写历史；free 回到自由对话 */
+  async startScenario(dto: ScenarioDto): Promise<{ scenario: SessionScenario | null }> {
+    const session = await this.sessions.getOrCreate(dto.sessionId);
+    if (dto.free) {
+      this.sessions.setScenario(session.id, null);
+      return { scenario: null };
+    }
+    const card = matchScenario(dto.topic ?? '');
+    this.sessions.setScenario(session.id, card);
+    return { scenario: card };
+  }
+
+  /** 给本轮练习出一段简短小结；只读历史，不写回会话上下文 */
+  async wrapup(
+    dto: WrapupDto,
+    credentials?: LlmCredentials,
+  ): Promise<{ summary: string }> {
+    const session = await this.sessions.getOrCreate(dto.sessionId);
+    const messages = buildWrapupMessages(
+      session.turns,
+      dto.language ?? 'en',
+      this.sessions.getScenario(session.id),
+    );
+    const summary = await this.llm.chat(messages, { temperature: 0.2, maxTokens: 220 }, credentials);
+    return { summary };
   }
 
   /** 供后续「重新开始练习」使用，当前前端还没调用 */
