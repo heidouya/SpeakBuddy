@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { SessionStore } from './session.store.js';
 import { SESSION_STORE } from './session.tokens.js';
+import type { StoredToolStep } from '../chat/trace.js';
 import type { ChatSession, SessionMaterial, SessionScenario, TurnRole } from './session.types.js';
 
 /**
@@ -46,8 +47,13 @@ export class SessionService {
     return this.store.find(id);
   }
 
-  async appendTurn(id: string, role: TurnRole, content: string): Promise<ChatSession> {
-    const session = await this.store.appendTurn(id, role, content);
+  async appendTurn(
+    id: string,
+    role: TurnRole,
+    content: string,
+    toolCalls?: StoredToolStep[],
+  ): Promise<ChatSession> {
+    const session = await this.store.appendTurn(id, role, content, toolCalls);
     await this.store.trimTurns(id, SessionService.MAX_TURNS);
     return (await this.store.find(id)) ?? session;
   }

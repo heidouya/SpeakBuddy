@@ -12,6 +12,18 @@ export interface ToolStepArgs {
   result?: string
 }
 
+/** 落库到助手消息上的一条工具轨迹：只存结构与安全短参数，不存整句与返回正文 */
+export interface StoredToolStep {
+  /** 本轮回复内的步骤序号，从 1 开始 */
+  step: number
+  name: string
+  outcome: 'ok' | 'miss' | 'error'
+  ms: number
+  /** 编排计划当前阶段；自由对话为 idle */
+  phase: string
+  args: ToolStepArgs
+}
+
 /** 从工具调用参数里挑安全可展示的短字段；解析失败就返回空对象，不报错 */
 export function safeToolArgs(raw: string): ToolStepArgs {
   const out: ToolStepArgs = {}

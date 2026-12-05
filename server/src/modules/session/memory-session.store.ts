@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { StoredToolStep } from '../chat/trace.js';
 import {
   EMPTY_MATERIAL,
   type ChatSession,
@@ -45,9 +46,19 @@ export class MemorySessionStore implements SessionStore {
     return this.sessions.get(id) ?? null;
   }
 
-  async appendTurn(id: string, role: TurnRole, content: string): Promise<ChatSession> {
+  async appendTurn(
+    id: string,
+    role: TurnRole,
+    content: string,
+    toolCalls?: StoredToolStep[],
+  ): Promise<ChatSession> {
     const session = await this.getOrCreate(id);
-    session.turns.push({ role, content, createdAt: Date.now() });
+    session.turns.push({
+      role,
+      content,
+      createdAt: Date.now(),
+      ...(toolCalls?.length ? { toolCalls } : {}),
+    });
     session.updatedAt = Date.now();
     return session;
   }

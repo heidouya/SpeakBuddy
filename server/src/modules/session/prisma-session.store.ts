@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaService } from '../database/prisma.service.js';
+import type { StoredToolStep } from '../chat/trace.js';
 import {
   EMPTY_MATERIAL,
   type ChatSession,
@@ -27,6 +28,7 @@ interface MessageRow {
   role: string;
   content: string;
   createdAt: Date;
+  toolCalls: unknown;
 }
 
 function toMaterial(row: SessionRow): SessionMaterial {
@@ -39,11 +41,18 @@ function toMaterial(row: SessionRow): SessionMaterial {
 }
 
 function toTurn(row: MessageRow): ChatTurn {
-  return {
+  const turn: ChatTurn = {
     role: row.role as TurnRole,
     content: row.content,
     createdAt: row.createdAt.getTime(),
   };
+  const toolCalls = Array.isArray(row.toolCalls)
+    ? (row.toolCalls as StoredToolStep[])
+    : undefined;
+  if (toolCalls?.length) {
+    turn.toolCalls = toolCalls;
+  }
+  return turn;
 }
 
 /**
@@ -75,14 +84,24 @@ export class PrismaSessionStore implements SessionStore {
     return this.toSession(row, await this.loadTurns(id));
   }
 
-  async appendTurn(id: string, role: TurnRole, content: string): Promise<ChatSession> {
+  async appendTurn(
+    id: string,
+    role: TurnRole,
+    content: string,
+    toolCalls?: StoredToolStep[],
+  ): Promise<ChatSession> {
     await this.prisma.client.session.upsert({
       where: { id },
       create: { id },
       update: { lastActiveAt: new Date() },
     });
     await this.prisma.client.message.create({
-      data: { sessionId: id, role, content },
+      data: {
+        sessionId: id,
+        role,
+        content,
+        ...(toolCalls?.length ? { toolCalls: toolCalls as object } : {}),
+      },
     });
     return this.load(id);
   }

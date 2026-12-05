@@ -1,3 +1,5 @@
+import type { StoredToolStep } from '../chat/trace.js'
+
 /** 一点对话内容，用户与陪练共用 */
 export type TurnRole = 'user' | 'assistant'
 
@@ -5,6 +7,8 @@ export interface ChatTurn {
   role: TurnRole
   content: string
   createdAt: number
+  /** 助手这一轮走过的工具轨迹；用户消息与无工具回复为空 */
+  toolCalls?: StoredToolStep[]
 }
 
 /** 挂在会话上的材料：只存解析后的正文与元信息，原始二进制不落库 */

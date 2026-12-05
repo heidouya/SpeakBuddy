@@ -39,6 +39,26 @@ describe('SessionStore（内存实现）', () => {
     expect(turns.map((turn) => turn.role)).toEqual(['user', 'assistant']);
   });
 
+  it('助手消息带上工具轨迹，读回时原样保留；无工具回复不带该字段', async () => {
+    const session = await store.getOrCreate();
+    const trace = [
+      {
+        step: 1,
+        name: 'lookup_word',
+        outcome: 'ok' as const,
+        ms: 320,
+        phase: 'fetch',
+        args: { word: 'borrow' },
+      },
+    ];
+    await store.appendTurn(session.id, 'user', 'What does borrow mean?');
+    await store.appendTurn(session.id, 'assistant', 'Borrow means…', trace);
+
+    const turns = (await store.find(session.id))?.turns ?? [];
+    expect(turns[0].toolCalls).toBeUndefined();
+    expect(turns[1].toolCalls).toEqual(trace);
+  });
+
   it('设置材料与清空材料互不影响对话历史', async () => {
     const session = await store.getOrCreate();
     await store.setMaterial(session.id, {

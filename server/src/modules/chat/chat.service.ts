@@ -14,9 +14,8 @@ import {
   planPhase,
   startPlan,
   type Plan,
-  type PlanPhase,
 } from './planner.js';
-import { safeToolArgs, type ToolStepArgs } from './trace.js';
+import { safeToolArgs, type StoredToolStep, type ToolStepArgs } from './trace.js';
 import { matchScenario } from '../tools/scenarios.data.js';
 import { buildWrapupMessages } from './wrapup.prompt.js';
 import type { ScenarioDto } from './dto/scenario.dto.js';
@@ -44,7 +43,7 @@ export type ChatStreamChunk =
       outcome: 'ok' | 'miss' | 'error'
       ms: number
       /** 编排计划当前阶段；自由对话为 idle */
-      phase: PlanPhase
+      phase: string
       /** 挑出来可安全展示的短参数，不含整句与原始 JSON */
       args: ToolStepArgs
     }
@@ -179,6 +178,7 @@ export class ChatService {
 
     let reply = '';
     let toolStep = 0;
+    const traceSteps: StoredToolStep[] = [];
     // 按意图起编排计划；自由对话不收紧工具，复习链按步骤放行
     let plan: Plan = startPlan(detectPlanKind(dto.text, language));
     for await (const event of runAgentLoop({
@@ -212,8 +212,7 @@ export class ChatService {
       }
 
       toolStep += 1;
-      yield {
-        type: 'tool',
+      const step: StoredToolStep = {
         step: toolStep,
         name: event.call.name,
         outcome: event.outcome,
@@ -221,6 +220,8 @@ export class ChatService {
         phase: planPhase(plan),
         args: safeToolArgs(event.call.arguments),
       };
+      traceSteps.push(step);
+      yield { type: 'tool', ...step };
     }
 
     const trimmed = reply.trim();
@@ -232,7 +233,7 @@ export class ChatService {
     }
 
     await this.sessions.appendTurn(session.id, 'user', dto.text);
-    await this.sessions.appendTurn(session.id, 'assistant', trimmed);
+    await this.sessions.appendTurn(session.id, 'assistant', trimmed, traceSteps);
 
     yield { type: 'done', reply: trimmed };
   }

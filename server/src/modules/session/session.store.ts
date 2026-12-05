@@ -1,3 +1,4 @@
+import type { StoredToolStep } from '../chat/trace.js'
 import type { ChatSession, SessionMaterial, TurnRole } from './session.types.js'
 
 /**
@@ -15,8 +16,13 @@ export interface SessionStore {
 
   find(id: string): Promise<ChatSession | null>
 
-  /** 追加一条消息，并把会话的最后活跃时间刷到当前 */
-  appendTurn(id: string, role: TurnRole, content: string): Promise<ChatSession>
+  /** 追加一条消息，并把会话的最后活跃时间刷到当前；助手回复可带上工具轨迹 */
+  appendTurn(
+    id: string,
+    role: TurnRole,
+    content: string,
+    toolCalls?: StoredToolStep[],
+  ): Promise<ChatSession>
 
   /** 传 null 表示清空材料；对话历史不动 */
   setMaterial(id: string, material: SessionMaterial | null): Promise<ChatSession>
