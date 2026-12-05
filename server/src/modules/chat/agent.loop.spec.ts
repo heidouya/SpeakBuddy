@@ -10,6 +10,24 @@ const TOOL: LlmToolDefinition = {
   },
 };
 
+const LIST_TOOL: LlmToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'list_vocab',
+    description: '取出生词本',
+    parameters: { type: 'object', properties: {} },
+  },
+};
+
+const MARK_TOOL: LlmToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'mark_reviewed',
+    description: '回写掌握度',
+    parameters: { type: 'object', properties: { word: { type: 'string' } } },
+  },
+};
+
 /** 一段假的模型输出：要么说一句话，要么要一次工具 */
 type ScriptedTurn = { text?: string; calls?: LlmToolCall[] };
 
@@ -220,6 +238,46 @@ describe('runAgentLoop', () => {
 
     // 兜底文案兜住，用户不会对着空屏幕
     expect(textOf(events)).toBe('先说这一句吧。');
+  });
+
+  it('复习链跨多轮：取词 → 回写 → 开口，前两轮 observation 逐轮回填', async () => {
+    const listCall: LlmToolCall = { id: 'call_list', name: 'list_vocab', arguments: '{}' };
+    const markCall: LlmToolCall = {
+      id: 'call_mark',
+      name: 'mark_reviewed',
+      arguments: JSON.stringify({ word: 'look', result: 'known' }),
+    };
+    const { callModel, record } = fakeModel([
+      { calls: [listCall] },
+      { calls: [markCall] },
+      { text: 'You know look well. Shall we try borrow?' },
+    ]);
+    const callTool = vi.fn(async (call): Promise<ToolObservation> => ({
+      outcome: 'ok',
+      content: call.name === 'list_vocab' ? '{"entries":[{"word":"look"}]}' : '{"status":"reviewing"}',
+    }));
+
+    const events = await collect(
+      runAgentLoop({
+        messages: baseMessages,
+        tools: [LIST_TOOL, MARK_TOOL],
+        maxRounds: 3,
+        fallbackText: 'fallback',
+        callModel,
+        callTool,
+      }),
+    );
+
+    expect(callTool).toHaveBeenCalledTimes(2);
+    const toolNames = events
+      .filter((event): event is Extract<AgentEvent, { type: 'tool' }> => event.type === 'tool')
+      .map((event) => event.call.name);
+    expect(toolNames).toEqual(['list_vocab', 'mark_reviewed']);
+
+    // 第三轮开口前，上下文里要带齐前两次工具回填
+    const third = record.seen[2];
+    expect(third.filter((message) => message.role === 'tool')).toHaveLength(2);
+    expect(textOf(events)).toContain('know look well');
   });
 
   it('不改调用方传进来的消息数组', async () => {

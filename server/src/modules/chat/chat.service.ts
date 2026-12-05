@@ -45,9 +45,9 @@ export class ChatService {
     private readonly tools: ToolsService,
     config: ConfigService,
   ) {
-    const rounds = Number(config.get<string>('AGENT_MAX_TOOL_ROUNDS') ?? 2);
-    // 上限写死在 4：轮数多了只是多烧额度，学习者等不起
-    this.maxToolRounds = Number.isFinite(rounds) && rounds > 0 ? Math.min(rounds, 4) : 2;
+    const rounds = Number(config.get<string>('AGENT_MAX_TOOL_ROUNDS') ?? 3);
+    // 上限写死在 4：复习链要「取词 → 补义 → 回写」三轮，再多只是多烧额度
+    this.maxToolRounds = Number.isFinite(rounds) && rounds > 0 ? Math.min(rounds, 4) : 3;
   }
 
   /**

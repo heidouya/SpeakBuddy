@@ -13,6 +13,7 @@ import { MetricsService } from '../src/modules/metrics/metrics.service.js';
 import { runAgentLoop, type AgentEvent } from '../src/modules/chat/agent.loop.js';
 import { ListVocabTool } from '../src/modules/tools/list-vocab.tool.js';
 import { LookupWordTool } from '../src/modules/tools/lookup-word.tool.js';
+import { MarkReviewedTool } from '../src/modules/tools/mark-reviewed.tool.js';
 import { SaveVocabTool } from '../src/modules/tools/save-vocab.tool.js';
 import { ToolsService } from '../src/modules/tools/tools.service.js';
 import type { EmbeddingService } from '../src/modules/vocab/embedding.service.js';
@@ -49,6 +50,7 @@ async function runScript(
     new LookupWordTool(),
     new SaveVocabTool(store, noEmbedder),
     new ListVocabTool(store, noEmbedder),
+    new MarkReviewedTool(store),
     metrics,
   );
 

@@ -103,6 +103,10 @@ function buildPrompt(profile: LanguageProfile, toolsEnabled = false): string {
     rules.push(
       `If the learner asks you to remember a word (save it, "记一下", "存起来"), call save_vocab with the word and the exact sentence it came from, then confirm in one short sentence. If the learner asks to review or asks what is on their list, call list_vocab first and pick at most two words to practise, never invent saved words.`,
     );
+    // 复习是一条短链：先取词、带练、再按表现回写掌握度；没练过的词不回写
+    rules.push(
+      `Reviewing saved words is a short chain: after list_vocab, practise at most two least-familiar words in your reply, then call mark_reviewed once for each word you actually practised with an honest known / unsure / unknown result. Do not mark a word you did not practise, and do not read the whole list aloud.`,
+    );
   }
 
   if (profile.addressing) {
